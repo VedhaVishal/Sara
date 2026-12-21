@@ -1,0 +1,408 @@
+"""Apply agent: opens the job in a real (visible) browser, fills the application
+from the profile it fetches over the local API, and stops at the Submit button.
+
+It NEVER clicks Submit/Apply. It highlights it, and when you click it yourself
+the job is marked Applied and any answers you typed are saved to the answer bank.
+
+Started by the API when you press Apply in the UI. Manual use:
+    python -m sara.apply.agent                 # serve the UI's apply queue
+    python -m sara.apply.agent --url <link>    # fill one page, no job record
+"""
+from __future__ import annotations
+
+import argparse
+import logging
+import re
+import time
+from pathlib import Path
+from urllib.parse import urlsplit
+
+import httpx
+
+from .. import config
+from . import fieldmap, page_js
+
+log = logging.getLogger("sara.apply")
+
+GREEN, ORANGE, BLUE = "#15803d", "#c2410c", "#1d4ed8"
+
+
+def prepare_url(url: str) -> str:
+    """Jump straight to the application form where the ATS has a known form URL."""
+    u = urlsplit(url)
+    host, path = u.netloc.lower(), u.path.rstrip("/")
+    if host == "jobs.lever.co" and not path.endswith("/apply"):
+        return f"https://{host}{path}/apply"
+    if host == "jobs.ashbyhq.com" and not path.endswith("/application"):
+        return f"https://{host}{path}/application"
+    return url
+
+
+class Filler:
+    """Fills whatever form is on a page. No network calls: give it everything it needs."""
+
+    def __init__(self, profile: dict, job: dict, resume: Path | None, auto_next: bool = True):
+        self.profile, self.job, self.resume, self.auto_next = profile, job, resume, auto_next
+        self.touched: set[str] = set()        # field ids we already handled (never re-fill after the user edits)
+        self.unknown: dict[str, dict] = {}    # sid -> field we could not answer (current pass)
+        self.asked: dict[str, dict] = {}      # every field we ever asked about (for harvesting answers)
+        self.clicked_next: set[str] = set()
+        self.easy_apply_clicked = False
+
+    # ---- one pass over every frame of the page ----
+    def fill(self, page) -> dict:
+        report = {"filled": 0, "unknown": [], "submit": False, "consent": 0}
+        for frame in page.frames:
+            try:
+                fields = frame.evaluate(page_js.COLLECT)
+            except Exception:
+                continue
+            for f in fields:
+                if f["sid"] in self.touched:
+                    continue
+                if f.get("kind") == "group":
+                    if f.get("checked"):
+                        self.touched.add(f["sid"])
+                        continue
+                    self._group(frame, f, report)
+                elif f.get("value"):
+                    self.touched.add(f["sid"])        # already has a value: leave it alone
+                else:
+                    self._field(frame, f, report)
+        # unknown fields that the user has since filled no longer count as unknown
+        report["unknown"] = list(self.unknown.values())
+        self._buttons(page, report)
+        return report
+
+    def _field(self, frame, f: dict, report: dict) -> None:
+        loc = frame.locator(f'[data-sara-id="{f["sid"]}"]')
+        t = f["type"]
+        if t == "file":
+            self.touched.add(f["sid"])
+            if fieldmap.file_kind(f) == "resume" and self.resume:
+                try:
+                    loc.set_input_files(str(self.resume))
+                    report["filled"] += 1
+                except Exception as e:
+                    log.debug("file upload failed: %s", e)
+            return
+        if t == "checkbox":
+            self.touched.add(f["sid"])
+            if fieldmap.is_consent(f):                    # consent / terms: the human decides
+                self._flag(frame, [f["sid"]], ORANGE)
+                report["consent"] += 1
+                return
+            v = fieldmap.value_for(f, self.profile, self.job)
+            if v and v.lower() in ("yes", "true", "1"):
+                self._safe(lambda: loc.check(force=True))
+                report["filled"] += 1
+            elif v is None and f.get("required"):
+                self._ask(frame, f)
+            return
+        v = fieldmap.value_for(f, self.profile, self.job)
+        if v is None:
+            if f.get("required") or f.get("label"):
+                self._ask(frame, f)
+            self.touched.add(f["sid"])
+            return
+        ok = False
+        if t == "select":
+            opt = fieldmap.pick_option(v, f.get("options", []))
+            ok = bool(opt) and self._safe(lambda: loc.select_option(label=opt))
+        elif t in ("combobox", "combobox-div"):
+            ok = self._combobox(frame, loc, v)
+        else:
+            if t == "date" and not re.match(r"\d{4}-\d{2}-\d{2}$", v):
+                ok = False
+            else:
+                ok = self._safe(lambda: loc.fill(v))
+        self.touched.add(f["sid"])
+        if ok:
+            report["filled"] += 1
+        else:
+            self._ask(frame, f)
+
+    def _group(self, frame, g: dict, report: dict) -> None:
+        self.touched.add(g["sid"])
+        if g["type"] == "checkbox" and fieldmap.is_consent(g):
+            self._flag(frame, g["optionIds"], ORANGE)
+            report["consent"] += 1
+            return
+        v = fieldmap.value_for(g, self.profile, self.job)
+        opt = fieldmap.pick_option(v, g["options"]) if v else None
+        if opt is None:
+            self._ask(frame, g)
+            return
+        sid = g["optionIds"][g["options"].index(opt)]
+        loc = frame.locator(f'[data-sara-id="{sid}"]')
+        if self._safe(lambda: loc.check(force=True)) or self._safe(lambda: loc.evaluate("e => e.click()")):
+            report["filled"] += 1
+
+    def _combobox(self, frame, loc, value: str) -> bool:
+        try:
+            loc.click(timeout=3000)
+            if loc.evaluate("e => e.tagName") == "INPUT":
+                loc.fill(value)
+            frame.wait_for_timeout(700)
+            options = frame.locator('[role="option"]')
+            texts = [t.strip() for t in options.all_inner_texts()]
+            opt = fieldmap.pick_option(value, texts)
+            if opt is None:
+                loc.press("Escape")
+                return False
+            options.nth(texts.index(opt)).click(timeout=3000)
+            return True
+        except Exception:
+            return False
+
+    def _ask(self, frame, f: dict) -> None:
+        if f.get("label"):
+            self.unknown[f["sid"]] = self.asked[f["sid"]] = {"sid": f["sid"], "question": f["label"][:300], "options": f.get("options", []),
+                                      "required": bool(f.get("required"))}
+        self._flag(frame, f.get("optionIds") or [f["sid"]], ORANGE)
+
+    def _flag(self, frame, ids: list[str], color: str) -> None:
+        self._safe(lambda: frame.evaluate(page_js.FLAG, [ids, color]))
+
+    @staticmethod
+    def _safe(fn) -> bool:
+        try:
+            fn()
+            return True
+        except Exception as e:
+            log.debug("action failed: %s", e)
+            return False
+
+    # ---- buttons: highlight Submit, click Next/Continue, open LinkedIn Easy Apply ----
+    def _buttons(self, page, report: dict) -> None:
+        submit_found, next_btn = False, None
+        for frame in page.frames:
+            try:
+                b = frame.evaluate(page_js.BUTTONS)
+            except Exception:
+                continue
+            if b["submit"]:
+                submit_found = True
+                self._safe(lambda: frame.evaluate(page_js.MARK_SUBMIT, b["submit"]))
+            if b["next"] and next_btn is None:
+                next_btn = (frame, b["next"][0])
+        report["submit"] = submit_found
+        open_required = [q for q in self.unknown.values() if q["required"]]
+
+        if "linkedin.com/jobs/view" in page.url and not self.easy_apply_clicked:
+            easy = page.locator("button.jobs-apply-button:has-text('Easy Apply')").first
+            if self._safe(lambda: easy.click(timeout=2000)):
+                self.easy_apply_clicked = True
+                return
+            self._banner(page, "Not an Easy Apply job. Click Apply; I'll fill the company form in the new tab.", BLUE)
+            return
+
+        if submit_found:
+            msg = "All filled. Review the form, then click the green-outlined Submit button yourself."
+            if self.unknown or report["consent"]:
+                msg = (f"Almost done: {len(self.unknown)} question(s) and {report['consent']} consent box(es) "
+                       "outlined in orange need you. Then click the green Submit button.")
+            self._banner(page, msg, GREEN if not self.unknown else ORANGE)
+        elif next_btn and self.auto_next and not open_required:
+            frame, bid = next_btn
+            key = f"{page.url}|{len(self.touched)}"
+            if key not in self.clicked_next:
+                self.clicked_next.add(key)
+                frame.wait_for_timeout(600)
+                self._safe(lambda: frame.locator(f'[data-sara-btn="{bid}"]').click(timeout=3000))
+        elif open_required:
+            self._banner(page, f"{len(open_required)} required question(s) outlined in orange need your answer.", ORANGE)
+        elif re.search(r"login|signin|sign-in|authwall|checkpoint", page.url, re.I):
+            self._banner(page, "Please sign in. I'll carry on filling once you're in.", BLUE)
+        else:
+            self._banner(page, "Filled what I could. Open the application form (click Apply) and I'll fill it.", BLUE)
+
+    def _banner(self, page, msg: str, color: str) -> None:
+        self._safe(lambda: page.evaluate(page_js.BANNER, [msg, color]))
+
+    def harvest_answers(self, page) -> list[dict]:
+        """After the user submits: read what they typed into the fields Sara didn't know."""
+        out = []
+        if not self.asked:
+            return out
+        for frame in page.frames:
+            try:
+                fields = frame.evaluate(page_js.COLLECT)
+            except Exception:
+                continue
+            for f in fields:
+                q = self.asked.get(f["sid"])
+                if not q:
+                    continue
+                val = f.get("value")
+                if f.get("kind") == "group":
+                    val = None
+                    for oid, opt in zip(f["optionIds"], f["options"]):
+                        try:
+                            if frame.locator(f'[data-sara-id="{oid}"]').is_checked():
+                                val = opt
+                                break
+                        except Exception:
+                            pass
+                if val and val != "file":
+                    out.append({"question": q["question"], "answer": val})
+        return out
+
+
+# ------------------------------------------------------------------ agent loop
+
+class Api:
+    def __init__(self, base: str = config.API_BASE):
+        self.http = httpx.Client(base_url=base, timeout=15)
+
+    def profile(self) -> dict:
+        return self.http.get("/api/profile").raise_for_status().json()
+
+    def settings(self) -> dict:
+        return self.http.get("/api/settings").raise_for_status().json()
+
+    def resume(self, dest_dir: Path, profile: dict) -> Path | None:
+        r = self.http.get("/api/profile/resume")
+        if r.status_code != 200:
+            return None
+        ext = Path(re.findall(r'filename="?([^";]+)', r.headers.get("content-disposition", "resume.pdf"))[0]).suffix or ".pdf"
+        name = "_".join(x for x in (profile["personal"]["first_name"], profile["personal"]["last_name"]) if x) or "Resume"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        path = dest_dir / f"{re.sub(r'[^A-Za-z0-9_]+', '_', name)}_Resume{ext}"
+        path.write_bytes(r.content)
+        return path
+
+    def next_job(self) -> dict | None:
+        r = self.http.get("/api/apply/next")
+        return r.json() if r.status_code == 200 else None
+
+    def job_event(self, job_id: int, event: str, data: dict | None = None) -> None:
+        try:
+            self.http.post(f"/api/jobs/{job_id}/apply-event", json={"event": event, **(data or {})})
+        except httpx.HTTPError:
+            pass
+
+    def add_questions(self, questions: list[dict]) -> None:
+        try:
+            self.http.post("/api/questions", json=questions)
+        except httpx.HTTPError:
+            pass
+
+    def add_answers(self, answers: list[dict]) -> None:
+        for a in answers:
+            try:
+                self.http.post("/api/answers", json=a)
+            except httpx.HTTPError:
+                pass
+
+
+def run_agent(single_url: str | None = None, headless: bool = False) -> None:
+    from playwright.sync_api import sync_playwright
+
+    api = Api()
+    profile = api.profile()
+    settings = api.settings()
+    resume = api.resume(config.DATA / "tmp", profile)
+    auto_next = settings.get("auto_next", True)
+    tabs: dict = {}            # page -> {"job":..., "filler": Filler, "reported": set()}
+    last_refresh = time.time()
+
+    with sync_playwright() as pw:
+        ctx = pw.chromium.launch_persistent_context(
+            str(config.BROWSER_DIR), headless=headless, no_viewport=True,
+            args=["--start-maximized"],
+        )
+
+        def on_submit(source, url):
+            entry = tabs.get(source["page"])
+            if not entry:
+                return
+            job = entry["job"]
+            answers = entry["filler"].harvest_answers(source["page"])
+            if answers:
+                api.add_answers(answers)
+            if job.get("id"):
+                api.job_event(job["id"], "submitted", {"url": url})
+            log.info("submit clicked for %s @ %s", job.get("title"), job.get("company"))
+
+        ctx.expose_binding("saraSubmitted", on_submit)
+
+        def on_new_page(page):     # links opened from a job tab (e.g. LinkedIn -> company site) inherit the job
+            opener = page.opener()
+            if opener in tabs:
+                tabs[page] = {"job": tabs[opener]["job"], "filler": Filler(profile, tabs[opener]["job"], resume, auto_next), "reported": set()}
+
+        ctx.on("page", on_new_page)
+
+        def open_job(job: dict):
+            blank = [p for p in ctx.pages if p.url in ("about:blank", "") and p not in tabs]
+            page = blank[0] if blank else ctx.new_page()
+            tabs[page] = {"job": job, "filler": Filler(profile, job, resume, auto_next), "reported": set()}
+            page.goto(prepare_url(job.get("apply_url") or job["url"]), wait_until="domcontentloaded", timeout=60000)
+            page.bring_to_front()
+            if job.get("id"):
+                api.job_event(job["id"], "opened")
+
+        if single_url:
+            open_job({"url": single_url, "title": "", "company": "", "location": ""})
+
+        while ctx.pages:
+            if not single_url:
+                job = api.next_job()
+                if job:
+                    try:
+                        open_job(job)
+                    except Exception as e:
+                        log.warning("could not open %s: %s", job.get("url"), e)
+            if time.time() - last_refresh > 5:     # pick up answers the user added in the UI
+                try:
+                    fresh = api.profile()
+                    if fresh == profile:
+                        raise httpx.HTTPError("unchanged")
+                    for entry in tabs.values():
+                        entry["filler"].profile = fresh
+                        entry["filler"].touched -= set(entry["filler"].unknown)   # retry unknowns with new answers
+                        entry["filler"].unknown.clear()
+                    profile = fresh
+                except httpx.HTTPError:
+                    pass
+                last_refresh = time.time()
+            for page in list(tabs):
+                if page.is_closed():
+                    tabs.pop(page)
+                    continue
+                entry = tabs[page]
+                try:
+                    report = entry["filler"].fill(page)
+                except Exception as e:
+                    log.debug("fill pass failed: %s", e)
+                    continue
+                new_q = [dict(q, job_id=entry["job"].get("id")) for q in report["unknown"]
+                         if q["question"] not in entry["reported"]]
+                if new_q:
+                    api.add_questions(new_q)
+                    entry["reported"].update(q["question"] for q in new_q)
+            try:
+                ctx.pages[0].wait_for_timeout(1200)
+            except Exception:
+                break
+        try:
+            ctx.close()
+        except Exception:
+            pass
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Sara apply agent")
+    ap.add_argument("--url", help="fill a single application page")
+    ap.add_argument("--headless", action="store_true")
+    args = ap.parse_args()
+    config.ensure_dirs()
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s",
+                        handlers=[logging.StreamHandler(), logging.FileHandler(config.LOG_DIR / "apply.log", encoding="utf-8")])
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    run_agent(args.url, args.headless)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,100 @@
+# Sara: job finder + autofill apply agent
+
+Sara collects job postings every day, keeps them on a kanban board, and when you press **Apply** it
+opens the application in a browser, fills in every field from your profile, uploads your resume,
+and stops at the **Submit** button. You review the form and click Submit yourself. Sara never submits.
+
+## Setup (Windows, once)
+
+```powershell
+git clone https://github.com/VedhaVishal/Sara.git
+cd Sara
+powershell -ExecutionPolicy Bypass -File setup.ps1
+```
+
+`setup.ps1` installs the Python packages and Chromium, and registers a Windows Task Scheduler job
+that fetches new jobs every day at 09:00 (`-Time 07:30` to change it, `-NoSchedule` to skip).
+If the laptop is off at that time, the fetch runs when it next starts. Needs Python 3.10+.
+
+Then start it:
+
+```powershell
+.\start.bat
+```
+
+This opens http://127.0.0.1:5070. On first launch Sara walks you through your profile:
+
+1. About you, address and links
+2. Resume upload (PDF/DOC/DOCX), summary and a cover-letter template (`{company}`, `{title}` are filled in)
+3. Current work, notice period and pay, work authorization and sponsorship
+4. Education, experience, skills, languages
+5. Optional voluntary (EEO) answers
+6. What jobs to find: keywords, locations, sources, company career boards
+
+You can change any of it later under **Profile** and **Search & sources**.
+
+## How it works
+
+| Part | What it does |
+|---|---|
+| **Daily fetch** (`run_ingest.bat` / `python -m sara.ingest`) | Pulls jobs from every enabled source. Each source runs on its own, so a blocked site never stops the others. |
+| **No duplicates** | A job already stored (same link without tracking parameters, or same company + title + location from another site) is skipped and **never updated**. Your statuses and notes stay as they are. |
+| **Board** | Columns New, Saved, Applying, Applied, Interview, Offer, Rejected. Drag cards between them; click a title for the description and notes. |
+| **Apply** | Opens the job in Sara's browser window and fills the form. It clicks *Next/Continue* between steps (turn off in settings) but **never Submit**. The Submit button gets a green outline. When you click it, the job moves to *Applied*. |
+| **Questions** | Fields Sara can't answer are outlined in orange and listed under **Questions**. Answer once and Sara reuses the answer on every later form. Anything you type into such a field yourself is also saved when you submit. Consent and "I agree" boxes are always left for you. |
+| **Logins** | Sara's browser keeps its own logins (in `data/browser`). Sign in to LinkedIn, Naukri or Workday once in that window and you stay signed in. |
+
+### Sources
+
+| Source | How |
+|---|---|
+| Greenhouse, Lever, Ashby | Official public job-board APIs for the companies you list (e.g. Greenhouse `stripe`, Lever `palantir`, Ashby `ramp`) |
+| RemoteOK, Remotive, Arbeitnow | Public job APIs (remote / EU jobs) |
+| LinkedIn | Public logged-out job search |
+| Naukri, Indeed | Logged-out headless browser |
+
+LinkedIn, Naukri and Indeed don't allow automated scraping in their terms, and they rate-limit or
+block it. Sara only uses them logged-out (never with your account), goes slowly, keeps whatever it got
+before a block, and skips the site for that day. It does not try to get past CAPTCHAs or bot checks.
+In testing, Naukri and Indeed block headless browsers, so expect those two to show as skipped in the **Ingest log** most days.
+
+### Site-specific notes for Apply
+
+- **Greenhouse / Lever / Ashby / Workable / most company forms**: filled directly.
+- **LinkedIn**: Easy Apply jobs are opened and filled step by step. For other jobs, click *Apply* and Sara fills the company's form in the new tab.
+- **Naukri**: its *Apply* button can submit in one click, so Sara never presses it.
+- **Workday**: needs an account per company. Create or sign in yourself; Sara fills the steps after that.
+
+## Your data
+
+Everything personal is in the `data/` folder, which git ignores: profile, resume, job database and browser logins.
+The API only listens on `127.0.0.1`, so nothing else on the network can read your profile.
+The apply agent gets the profile and resume through that local API (`GET /api/profile`, `GET /api/profile/resume`).
+API docs: http://127.0.0.1:5070/api/docs
+
+To move to a new laptop, copy the `data/` folder across.
+
+## Commands
+
+```powershell
+.\.venv\Scripts\python -m sara                       # UI + API
+.\.venv\Scripts\python -m sara.ingest                # fetch now (all enabled sources)
+.\.venv\Scripts\python -m sara.ingest linkedin lever # fetch from some sources only
+.\.venv\Scripts\python -m sara.apply.agent --url <application link>   # fill one page
+.\.venv\Scripts\python -m pytest -q                  # tests (fake data, local mock form)
+```
+
+## Project layout
+
+```
+sara/
+  api.py            local API + serves ui/
+  ingest.py         daily fetch runner
+  db.py             SQLite store, duplicate rules
+  profile.py        profile, resume, answer bank
+  sources/          apis.py (ATS + feeds), browser.py (LinkedIn, Naukri, Indeed)
+  apply/            agent.py (browser loop), fieldmap.py (field -> answer), page_js.py
+ui/                 onboarding wizard + kanban board
+tests/              unit tests and a mock application form
+KANBAN.md           development board
+```

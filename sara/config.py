@@ -1,0 +1,74 @@
+"""Paths and settings. Everything personal lives under data/ (git-ignored)."""
+from __future__ import annotations
+
+import json
+import os
+from copy import deepcopy
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+DATA = Path(os.environ.get("SARA_DATA", ROOT / "data"))
+PROFILE_DIR = DATA / "profile"
+BROWSER_DIR = DATA / "browser"          # persistent Chromium profile (keeps your logins)
+LOG_DIR = DATA / "logs"
+DB_PATH = DATA / "sara.db"
+SETTINGS_PATH = DATA / "settings.json"
+UI_DIR = ROOT / "ui"
+
+HOST = "127.0.0.1"                      # local only: profile data never leaves the machine via the API
+PORT = int(os.environ.get("SARA_PORT", "5070"))
+API_BASE = f"http://{HOST}:{PORT}"
+
+DEFAULT_SETTINGS: dict = {
+    # What to search for (filled in during onboarding)
+    "keywords": [],                     # e.g. ["python developer", "java backend"]
+    "locations": [],                    # e.g. ["Bengaluru", "Remote"]
+    "exclude_keywords": [],             # titles containing these are skipped, e.g. ["senior", "lead"]
+    "title_must_match": True,           # for broad feeds, keep only titles containing a keyword
+    "max_age_days": 14,                 # ignore postings older than this
+    "indeed_domain": "in.indeed.com",
+    # Company career boards (public ATS APIs)
+    "greenhouse_boards": [],            # board tokens, e.g. ["stripe", "airbnb"]
+    "lever_boards": [],                 # e.g. ["netflix"]
+    "ashby_boards": [],                 # e.g. ["ramp"]
+    # Source switches
+    "sources": {
+        "greenhouse": True,
+        "lever": True,
+        "ashby": True,
+        "remoteok": True,
+        "remotive": True,
+        "arbeitnow": True,
+        "linkedin": True,
+        "naukri": True,
+        "indeed": True,
+    },
+    # Apply agent
+    "auto_next": True,                  # click Next/Continue/Review between steps (never Submit)
+}
+
+
+def ensure_dirs() -> None:
+    for d in (DATA, PROFILE_DIR, BROWSER_DIR, LOG_DIR):
+        d.mkdir(parents=True, exist_ok=True)
+
+
+def load_settings() -> dict:
+    ensure_dirs()
+    s = deepcopy(DEFAULT_SETTINGS)
+    if SETTINGS_PATH.exists():
+        saved = json.loads(SETTINGS_PATH.read_text(encoding="utf-8"))
+        sources = {**s["sources"], **saved.get("sources", {})}
+        s.update(saved)
+        s["sources"] = sources
+    return s
+
+
+def save_settings(settings: dict) -> dict:
+    ensure_dirs()
+    merged = load_settings()
+    sources = {**merged["sources"], **settings.get("sources", {})}
+    merged.update({k: v for k, v in settings.items() if k in DEFAULT_SETTINGS})
+    merged["sources"] = sources
+    SETTINGS_PATH.write_text(json.dumps(merged, indent=2), encoding="utf-8")
+    return merged

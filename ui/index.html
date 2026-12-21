@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sara · Job board</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo">S</span> Sara</div>
+    <nav>
+      <button data-view="board" class="tab active">Board</button>
+      <button data-view="profile" class="tab">Profile</button>
+      <button data-view="settings" class="tab">Search &amp; sources</button>
+      <button data-view="runs" class="tab">Ingest log</button>
+    </nav>
+    <div class="top-actions">
+      <button id="btn-questions" class="ghost" hidden>Questions <span id="q-count" class="pill warn">0</span></button>
+      <button id="btn-ingest" class="primary">Fetch jobs now</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main>
+    <!-- Board -->
+    <section id="view-board" class="view">
+      <div class="toolbar">
+        <input id="search" type="search" placeholder="Search title, company, location">
+        <select id="filter-source"><option value="">All sources</option></select>
+        <span id="stats" class="muted"></span>
+      </div>
+      <div id="board" class="board"></div>
+    </section>
+
+    <!-- Profile / onboarding wizard -->
+    <section id="view-profile" class="view" hidden>
+      <div class="wizard">
+        <ol id="steps" class="steps"></ol>
+        <div class="step-body">
+          <h2 id="step-title"></h2>
+          <p id="step-hint" class="muted"></p>
+          <form id="step-form" autocomplete="off"></form>
+          <div class="wizard-nav">
+            <button id="prev" class="ghost" type="button">Back</button>
+            <span id="save-state" class="muted"></span>
+            <button id="next" class="primary" type="button">Next</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section id="view-settings" class="view narrow" hidden>
+      <h2>Search &amp; sources</h2>
+      <form id="settings-form"></form>
+      <button id="save-settings" class="primary">Save</button>
+      <span id="settings-state" class="muted"></span>
+    </section>
+
+    <!-- Runs -->
+    <section id="view-runs" class="view narrow" hidden>
+      <h2>Ingest log</h2>
+      <p class="muted">Each source runs on its own; a blocked or failing site never stops the others. Duplicates are skipped, never updated.</p>
+      <table class="runs"><thead><tr><th>Finished</th><th>Source</th><th>Fetched</th><th>New</th><th>Note</th></tr></thead><tbody id="runs-body"></tbody></table>
+    </section>
+  </main>
+
+  <!-- Job detail -->
+  <dialog id="job-dialog">
+    <form method="dialog" class="dialog-inner">
+      <header><div><h3 id="jd-title"></h3><div id="jd-sub" class="muted"></div></div><button class="ghost x" value="close">×</button></header>
+      <div id="jd-meta" class="meta"></div>
+      <div id="jd-desc" class="desc"></div>
+      <label class="notes">Notes<textarea id="jd-notes" rows="3"></textarea></label>
+      <footer>
+        <select id="jd-status"></select>
+        <a id="jd-open" class="button ghost" target="_blank" rel="noopener">Open posting</a>
+        <button id="jd-apply" class="primary" type="button">Apply with Sara</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <!-- Questions drawer -->
+  <dialog id="q-dialog">
+    <form method="dialog" class="dialog-inner">
+      <header><div><h3>Questions Sara couldn't answer</h3><div class="muted">Answer once; Sara reuses it on every future form.</div></div><button class="ghost x" value="close">×</button></header>
+      <div id="q-list"></div>
+    </form>
+  </dialog>
+
+  <script src="/app.js"></script>
+</body>
+</html>

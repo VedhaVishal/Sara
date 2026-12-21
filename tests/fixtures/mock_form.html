@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html><head><title>Mock application</title></head>
+<body>
+<!-- Step 1 -->
+<form id="app" onsubmit="window.SUBMITTED = true; event.preventDefault();">
+  <div id="step1">
+    <label for="fn">First Name *</label><input id="fn" name="first_name" required>
+    <label for="ln">Last Name *</label><input id="ln" name="last_name" required>
+    <label>Email <input type="email" name="email"></label>
+    <label for="ph">Phone</label><input id="ph" type="tel" name="phone">
+    <label for="li">LinkedIn Profile</label><input id="li" name="urls[LinkedIn]">
+    <label for="loc">Current location</label><input id="loc" name="location">
+    <label for="cv">Resume/CV</label><input id="cv" type="file" name="resume">
+    <button type="button" id="next" onclick="document.getElementById('step1').style.display='none';document.getElementById('step2').style.display='block'">Next</button>
+  </div>
+  <div id="step2" style="display:none">
+    <label for="exp">How many years of experience do you have?</label>
+    <select id="exp" name="exp"><option value="">Select</option><option>0-1 years</option><option>2-4 years</option><option>5+ years</option></select>
+    <fieldset><legend>Will you now or in the future require visa sponsorship?</legend>
+      <label><input type="radio" name="spons" value="y"> Yes</label>
+      <label><input type="radio" name="spons" value="n"> No</label>
+    </fieldset>
+    <label for="cl">Cover Letter</label><textarea id="cl" name="cover"></textarea>
+    <label for="fav">What is your favourite data structure? *</label><input id="fav" name="fav" required>
+    <label><input type="checkbox" name="consent" id="consent"> I agree to the privacy policy</label>
+    <button type="submit" id="submit">Submit application</button>
+  </div>
+</form>
+</body></html>
