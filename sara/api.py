@@ -505,6 +505,18 @@ async def lifespan(_app):
 app.router.lifespan_context = lifespan
 
 
+@app.get("/", include_in_schema=False)
+@app.get("/index.html", include_in_schema=False)
+def index_page():
+    """index.html with each CSS/JS link stamped by its file time, so a browser can never pair new HTML with an old stylesheet."""
+    from fastapi.responses import HTMLResponse
+    html = (config.UI_DIR / "index.html").read_text(encoding="utf-8")
+    for name in ("style.css", "app.js"):
+        stamp = int((config.UI_DIR / name).stat().st_mtime)
+        html = html.replace(f'"/{name}"', f'"/{name}?v={stamp}"')
+    return HTMLResponse(html, headers={"Cache-Control": "no-cache"})
+
+
 class _FreshStatic(StaticFiles):
     """Browser must re-check the UI files on every load (cheap: unchanged files return 304)."""
     async def get_response(self, path, scope):
