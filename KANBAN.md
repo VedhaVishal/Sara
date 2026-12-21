@@ -33,6 +33,7 @@ Last updated: 2026-12-21 (milestone 2)
 - [x] Per-job cover letter (text + PDF), editable; filled into cover-letter boxes and uploads
 - [x] Humanized output (no em dashes or stock AI phrases); PDF metadata set to the person
 - [x] UI redesign: Inter font, 16px base, consistent 40px controls, aligned card actions
+- [x] Board is a full-width list with status tabs (New incl. applying, Saved, Applied, Interview incl. offer, Rejected)
 
 ## To do / ideas
 - [ ] Try Apply on real Greenhouse, Lever, Ashby and LinkedIn Easy Apply forms; tune field rules from what turns up

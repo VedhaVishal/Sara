@@ -11,10 +11,13 @@ const get = (o, path) => path.split('.').reduce((a, k) => (a == null ? a : a[k])
 const set = (o, path, v) => { const ks = path.split('.'); const last = ks.pop(); ks.reduce((a, k) => (a[k] ??= {}), o)[last] = v; };
 
 let STATUS = {}, PROFILE = {}, SETTINGS = {}, JOBS = [];
-const COLUMNS = [
-  ['new', 'New'], ['saved', 'Saved'], ['applying', 'Applying'], ['applied', 'Applied'],
-  ['interview', 'Interview'], ['offer', 'Offer'], ['rejected', 'Rejected'],
+// one full-width list per tab; 'applying' shows under New, 'offer' under Interview
+const TABS = [
+  ['new', 'New', ['new', 'applying']], ['saved', 'Saved', ['saved']], ['applied', 'Applied', ['applied']],
+  ['interview', 'Interview', ['interview', 'offer']], ['rejected', 'Rejected', ['rejected']],
 ];
+let TAB = 'new';
+const MOVES = [['new', 'New'], ['saved', 'Saved'], ['applied', 'Applied'], ['interview', 'Interview'], ['offer', 'Offer'], ['rejected', 'Rejected'], ['skipped', 'Hide']];
 
 // ---------------------------------------------------------------- onboarding
 const YN = ['', 'Yes', 'No'];
@@ -304,13 +307,14 @@ function age(iso) {
 }
 function cardHTML(j) {
   const applyBtn = ['new', 'saved', 'applying'].includes(j.status) ? `<button class="primary" data-apply="${j.id}">Apply</button>` : '';
-  const save = j.status === 'new' ? `<button data-move="${j.id}:saved">Save</button><button class="icon" data-move="${j.id}:skipped" title="Skip: hide this job" aria-label="Skip this job">✕</button>` : '';
-  return `<div class="card" draggable="true" data-id="${j.id}">
-    <div class="t" data-open="${j.id}">${esc(j.title)}</div>
+  const save = j.status === 'new' ? `<button data-move="${j.id}:saved">Save</button><button class="icon" data-move="${j.id}:skipped" title="Skip: hide this job" aria-label="Skip this job">✕</button>`
+    : `<select class="move" data-id="${j.id}" title="Move to">${MOVES.map(([v, l]) => `<option value="${v}" ${v === j.status ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  return `<div class="card" data-id="${j.id}">
+    <div class="who"><div class="t" data-open="${j.id}">${esc(j.title)}</div>
+    <div class="row">${j.status === 'applying' ? '<span class="chip mail">Applying</span>' : ''}${j.match_score ? `<span class="match ${j.match_score >= 60 ? 'hi' : j.match_score >= 40 ? 'mid' : 'lo'}">${j.match_score}% match</span>` : ''}${j.restricted ? `<span class="chip block" title="${esc(j.restricted)}">⚠ ${esc(j.restricted)}</span>` : ''}${j.job_type === 'internship' ? `<span class="chip intern">Internship${j.paid ? ' · ' + (j.paid === 'paid' ? 'Paid' : 'Unpaid') : ''}</span>` : ''}<span class="chip">${esc(j.source)}</span><span class="muted">${age(j.posted_at || j.first_seen)}</span>${MAIL[j.id] ? `<span class="chip mail" data-open="${j.id}">✉ ${MAIL[j.id]}</span>` : ''}</div></div>
     <div class="c">${esc(j.company)}</div>
-    <div class="l">${esc(j.location || '')}${j.remote ? ' · Remote' : ''}${j.salary ? ' · ' + esc(j.salary) : ''}</div>
-    <div class="row">${j.match_score ? `<span class="match ${j.match_score >= 60 ? 'hi' : j.match_score >= 40 ? 'mid' : 'lo'}">${j.match_score}% match</span>` : ''}${j.restricted ? `<span class="chip block" title="${esc(j.restricted)}">⚠ ${esc(j.restricted)}</span>` : ''}${j.job_type === 'internship' ? `<span class="chip intern">Internship${j.paid ? ' · ' + (j.paid === 'paid' ? 'Paid' : 'Unpaid') : ''}</span>` : ''}<span class="chip">${esc(j.source)}</span><span class="muted">${age(j.posted_at || j.first_seen)}</span>${MAIL[j.id] ? `<span class="chip mail" data-open="${j.id}">✉ ${MAIL[j.id]}</span>` : ''}</div>
-    <div class="actions">${applyBtn || '<span></span>'}<a class="button" href="${esc(j.url)}" target="_blank" rel="noopener">Open</a>${save}</div>
+    <div class="l">${esc(j.location || '')}${j.remote ? ' · Remote' : ''}${j.salary ? `<div class="sal">${esc(j.salary)}</div>` : ''}</div>
+    <div class="actions">${applyBtn}<a class="button" href="${esc(j.url)}" target="_blank" rel="noopener">Open</a>${save}</div>
   </div>`;
 }
 function renderBoard() {
@@ -318,13 +322,15 @@ function renderBoard() {
   const min = +$('#filter-match').value || 0, kind = $('#filter-kind').value;
   const kindOk = j => !kind || (kind === 'job' ? j.job_type !== 'internship' : j.job_type === 'internship' && (kind === 'internship' || j.paid === kind));
   const jobs = JOBS.filter(j => (!src || j.source === src) && (j.match_score || 0) >= min && kindOk(j) && (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)));
-  $('#board').innerHTML = COLUMNS.map(([k, label]) => {
-    const list = jobs.filter(j => j.status === k), n = shown[k] || LIMIT;
-    if (k === 'new' || k === 'saved') list.sort((a, b) => (b.match_score || 0) - (a.match_score || 0));
-    return `<div class="col" data-status="${k}"><h3>${label}<span class="pill">${list.length}</span></h3>
-      <div class="cards">${list.slice(0, n).map(cardHTML).join('')}
-      ${list.length > n ? `<button class="more ghost" data-more="${k}">Show ${Math.min(LIMIT, list.length - n)} more</button>` : ''}</div></div>`;
-  }).join('');
+  const inTab = (t, j) => TABS.find(x => x[0] === t)[2].includes(j.status);
+  $('#status-tabs').innerHTML = TABS.map(([k, label]) =>
+    `<button class="stab ${k === TAB ? 'active' : ''}" data-tab="${k}">${label}<span class="pill">${jobs.filter(j => inTab(k, j)).length}</span></button>`).join('');
+  const list = jobs.filter(j => inTab(TAB, j)), n = shown[TAB] || LIMIT;
+  if (TAB === 'new' || TAB === 'saved') list.sort((a, b) => (b.match_score || 0) - (a.match_score || 0));
+  $('#board').innerHTML = list.length ? `<div class="list-head"><span>Job</span><span>Company</span><span>Location</span><span></span></div>` +
+    list.slice(0, n).map(cardHTML).join('') +
+    (list.length > n ? `<button class="more ghost" data-more="${TAB}">Show ${Math.min(LIMIT, list.length - n)} more</button>` : '')
+    : `<p class="empty muted">Nothing here yet.</p>`;
   const total = JOBS.filter(j => j.status !== 'skipped').length;
   $('#stats').textContent = `${total} jobs · last fetch ${STATUS.last_ingest ? age(STATUS.last_ingest) : 'never'}`;
 }
@@ -336,12 +342,8 @@ $('#board').addEventListener('click', async e => {
   if (t.dataset.open) return openJob(+t.dataset.open);
   if (t.dataset.more) { shown[t.dataset.more] = (shown[t.dataset.more] || LIMIT) + LIMIT; renderBoard(); }
 });
-$('#board').addEventListener('dragstart', e => { const c = e.target.closest('.card'); if (c) e.dataTransfer.setData('text/plain', c.dataset.id); });
-$('#board').addEventListener('dragover', e => { const c = e.target.closest('.col'); if (c) { e.preventDefault(); $$('.col').forEach(x => x.classList.toggle('drop', x === c)); } });
-$('#board').addEventListener('drop', e => {
-  const c = e.target.closest('.col'); $$('.col').forEach(x => x.classList.remove('drop'));
-  if (c) { e.preventDefault(); moveJob(+e.dataTransfer.getData('text/plain'), c.dataset.status); }
-});
+$('#board').addEventListener('change', e => { if (e.target.matches('select.move')) moveJob(+e.target.dataset.id, e.target.value); });
+$('#status-tabs').addEventListener('click', e => { const b = e.target.closest('[data-tab]'); if (b) { TAB = b.dataset.tab; renderBoard(); } });
 $('#search').oninput = renderBoard;
 $('#filter-source').onchange = renderBoard;
 $('#filter-match').onchange = renderBoard;
