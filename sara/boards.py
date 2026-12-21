@@ -30,7 +30,7 @@ BOARDS = [
     {"key": "cutshort", "name": "Cutshort", "url": "https://cutshort.io/jobs", "login": "https://cutshort.io/login",
      "region": "India", "fetch": "manual", "cookie": None, "note": ""},
     {"key": "internshala", "name": "Internshala", "url": "https://internshala.com/jobs/", "login": "https://internshala.com/login/user",
-     "region": "India", "fetch": "manual", "cookie": None, "note": "Fresher jobs and internships"},
+     "region": "India", "fetch": "auto", "cookie": None, "note": "Internships (paid and unpaid) fetched daily"},
     {"key": "unstop", "name": "Unstop", "url": "https://unstop.com/jobs", "login": "https://unstop.com/auth/login",
      "region": "India", "fetch": "manual", "cookie": None, "note": "Fresher hiring challenges"},
     {"key": "wellfound", "name": "Wellfound (AngelList)", "url": "https://wellfound.com/jobs", "login": "https://wellfound.com/login",

@@ -1,4 +1,4 @@
-from . import apis, browser
+from . import apis, browser, extra
 
 SOURCES = {
     "greenhouse": apis.greenhouse,
@@ -10,4 +10,7 @@ SOURCES = {
     "linkedin": browser.linkedin,
     "naukri": browser.naukri,
     "indeed": browser.indeed,
+    "internshala": extra.internshala,
+    "firecrawl": extra.firecrawl,      # only with an API key
+    "apify": extra.apify,              # only with an API key
 }

@@ -12,10 +12,11 @@ import hashlib
 import re
 import sqlite3
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from . import config
+from .sources.base import MAX_AGE_DAYS, classify
 
 STATUSES = ["new", "saved", "applying", "applied", "interview", "offer", "rejected", "skipped"]
 
@@ -99,7 +100,8 @@ CREATE TABLE IF NOT EXISTS outreach (
     sent_at     TEXT
 );
 """
-_NEW_JOB_COLUMNS = {"match_score": "INTEGER DEFAULT 0", "tailored_resume": "TEXT DEFAULT ''", "tailored_at": "TEXT"}
+_NEW_JOB_COLUMNS = {"match_score": "INTEGER DEFAULT 0", "tailored_resume": "TEXT DEFAULT ''", "tailored_at": "TEXT",
+                    "job_type": "TEXT DEFAULT 'job'", "paid": "TEXT DEFAULT ''"}
 
 
 def _migrate(conn) -> None:
@@ -107,6 +109,9 @@ def _migrate(conn) -> None:
     for name, decl in _NEW_JOB_COLUMNS.items():
         if name not in cols:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} {decl}")
+    if "job_type" not in cols:                    # first run with internships: label the jobs already stored
+        for r in conn.execute("SELECT id, title, salary, description FROM jobs").fetchall():
+            conn.execute("UPDATE jobs SET job_type = ?, paid = ? WHERE id = ?", (*classify(dict(r)), r["id"]))
     conn.executescript(OUTREACH_SCHEMA)
 
 
@@ -136,8 +141,8 @@ def insert_jobs(jobs: list[dict], source: str) -> int:
             cur = conn.execute(
                 """INSERT OR IGNORE INTO jobs
                    (url_key, dedup_key, source, external_id, title, company, location, remote,
-                    url, apply_url, description, salary, posted_at, first_seen)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    url, apply_url, description, salary, posted_at, first_seen, job_type, paid)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     normalize_url(j.get("apply_url") or j["url"]),
                     dedup_key(company, j["title"], j.get("location", "")),
@@ -153,6 +158,7 @@ def insert_jobs(jobs: list[dict], source: str) -> int:
                     j.get("salary") or "",
                     j.get("posted_at") or "",
                     now(),
+                    *classify(j),
                 ),
             )
             inserted += cur.rowcount
@@ -162,10 +168,25 @@ def insert_jobs(jobs: list[dict], source: str) -> int:
     return inserted
 
 
-def list_jobs(status: str | None = None, q: str | None = None, source: str | None = None) -> list[dict]:
+FRESH_STATUSES = ("new", "saved")      # older postings drop off these columns; applied ones always stay
+
+
+def list_jobs(status: str | None = None, q: str | None = None, source: str | None = None,
+              kind: str | None = None, include_stale: bool = False) -> list[dict]:
     sql = ("SELECT id, source, title, company, location, remote, url, apply_url, salary, posted_at, first_seen, "
-           "status, notes, applied_at, match_score, tailored_at FROM jobs WHERE 1=1")
+           "status, notes, applied_at, match_score, tailored_at, job_type, paid FROM jobs WHERE 1=1")
     args: list = []
+    if not include_stale:
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=MAX_AGE_DAYS)).isoformat(timespec="seconds")
+        sql += " AND (status NOT IN ('new','saved') OR COALESCE(NULLIF(posted_at,''), first_seen) >= ?)"
+        args.append(cutoff)
+    if kind == "job":
+        sql += " AND job_type = 'job'"
+    elif kind == "internship":
+        sql += " AND job_type = 'internship'"
+    elif kind in ("paid", "unpaid"):
+        sql += " AND job_type = 'internship' AND paid = ?"
+        args.append(kind)
     if status:
         sql += " AND status = ?"
         args.append(status)

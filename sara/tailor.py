@@ -38,6 +38,9 @@ def job_description(job: dict) -> str:
                     t.decompose()
                 node = soup.select_one("main, article, [class*='description'], [id*='description'], #content") or soup.body
                 text = node.get_text("\n", strip=True) if node else ""
+        if len(text) < 600:                       # JS-only page: let Firecrawl render it, if a key is saved
+            from .sources.extra import firecrawl_page
+            text = firecrawl_page(job.get("url") or job.get("apply_url")) or text
         text = re.sub(r"\n{3,}", "\n\n", text)[:15000]
         if len(text) > len(desc):
             db.set_fields(job["id"], description=text)

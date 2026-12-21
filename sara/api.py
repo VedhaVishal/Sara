@@ -170,8 +170,8 @@ def put_settings(data: dict = Body(...)):
 # ---------------- jobs ----------------
 
 @app.get("/api/jobs")
-def jobs(status: str | None = None, q: str | None = None, source: str | None = None):
-    return db.list_jobs(status, q, source)
+def jobs(status: str | None = None, q: str | None = None, source: str | None = None, kind: str | None = None):
+    return db.list_jobs(status, q, source, kind)
 
 
 @app.get("/api/jobs/{job_id}")
@@ -324,6 +324,25 @@ def gmail_set(data: dict = Body(...)):
         raise HTTPException(400, "address required")
     outreach.set_gmail(data["address"], data.get("app_password"))
     return gmail_status()
+
+
+@app.get("/api/scrapers")
+def scrapers_status():
+    from .sources import countries, extra
+    s = config.load_settings()
+    return {"firecrawl": bool(extra.get_key("firecrawl")), "apify": bool(extra.get_key("apify")),
+            "countries_today": countries.todays_countries() if s.get("search_all_countries", True) else [],
+            "countries_total": len(countries.COUNTRIES), "cycle_days": countries.CYCLE_DAYS}
+
+
+@app.put("/api/scrapers")
+def scrapers_set(data: dict = Body(...)):
+    """{"firecrawl": "fc-...", "apify": "apify_api_..."}; an empty string removes the key."""
+    from .sources import extra
+    for name in ("firecrawl", "apify"):
+        if name in data and data[name] is not None:
+            extra.set_key(name, str(data[name]))
+    return scrapers_status()
 
 
 def _after_applied(job_id: int):

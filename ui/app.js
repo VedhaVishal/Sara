@@ -210,15 +210,19 @@ $('#prev').onclick = async () => { await saveStep(); step--; renderStep(); };
 const SOURCE_INFO = {
   greenhouse: 'Greenhouse boards', lever: 'Lever boards', ashby: 'Ashby boards', remoteok: 'RemoteOK', remotive: 'Remotive',
   arbeitnow: 'Arbeitnow (EU)', linkedin: 'LinkedIn (public search)', naukri: 'Naukri (browser)', indeed: 'Indeed (browser)',
+  internshala: 'Internshala (internships)', firecrawl: 'Firecrawl (needs key)', apify: 'Apify (needs key)',
 };
+let SCRAPERS = { firecrawl: false, apify: false, countries_today: [] };
 function settingsHTML() {
   const s = SETTINGS, list = k => esc((s[k] || []).join(', '));
   return `<fieldset><legend>Search</legend><div class="grid">
     <label class="full">Job titles / keywords <span class="hint">comma-separated, e.g. python developer, backend engineer</span><input data-k="keywords" value="${list('keywords')}"></label>
     <label class="full">Locations <span class="hint">cities or countries; add "Remote" for remote jobs</span><input data-k="locations" value="${list('locations')}"></label>
     <label class="full">Skip titles containing <span class="hint">e.g. senior, lead, principal</span><input data-k="exclude_keywords" value="${list('exclude_keywords')}"></label>
-    <label>Ignore postings older than (days)<input data-k="max_age_days" type="number" min="1" value="${s.max_age_days}"></label>
+    <label>Only postings from the last (days) <span class="hint">15 at most</span><input data-k="max_age_days" type="number" min="1" max="15" value="${Math.min(s.max_age_days || 15, 15)}"></label>
     <label>Indeed site<input data-k="indeed_domain" value="${esc(s.indeed_domain)}"></label>
+    <label class="check full"><input type="checkbox" data-k="include_internships" ${s.include_internships ? 'checked' : ''}> Also find internships (paid and unpaid)</label>
+    <label class="check full"><input type="checkbox" data-k="search_all_countries" ${s.search_all_countries ? 'checked' : ''}> Search every country <span class="hint">a batch a day, all ${SCRAPERS.countries_total || 'of them'} every ${SCRAPERS.cycle_days || 15} days${SCRAPERS.countries_today?.length ? ' · today: ' + esc(SCRAPERS.countries_today.join(', ')) : ''}</span></label>
     <label class="check full"><input type="checkbox" data-k="title_must_match" ${s.title_must_match ? 'checked' : ''}> Only keep jobs whose title contains one of the keywords</label>
     <label class="check full"><input type="checkbox" data-k="auto_next" ${s.auto_next ? 'checked' : ''}> While applying, click Next / Continue between steps automatically (never Submit)</label>
   </div></fieldset>
@@ -231,6 +235,13 @@ function settingsHTML() {
     <label class="check full"><input type="checkbox" data-k="tailor_resume" ${s.tailor_resume ? 'checked' : ''}> Tailor my resume (Google XYZ bullets) to every job I apply to</label>
     <label class="check full"><input type="checkbox" data-k="auto_draft_email" ${s.auto_draft_email ? 'checked' : ''}> After I apply, look for an HR email and draft a personal message (I still press Send)</label>
     ${s.suggested_roles?.length ? `<div class="full"><span class="muted">Roles from your resume:</span><div class="kw">${s.suggested_roles.map(r => `<span class="chip">${esc(r)}</span>`).join('')}</div></div>` : ''}
+  </div></fieldset>
+  <fieldset><legend>Scraper services (optional, paid)</legend><div class="grid">
+    <p class="muted full" style="margin:0">Hosted scrapers reach sites that block Sara's own browser (Indeed abroad, foundit, LinkedIn at scale). Each run uses credits from your account; leave blank to skip. Keys go to Windows Credential Manager.</p>
+    <label>Firecrawl API key <span class="hint">${SCRAPERS.firecrawl ? 'saved ✓ (type to replace)' : 'firecrawl.dev → API keys'}</span><input id="key-firecrawl" type="password" autocomplete="off" placeholder="fc-…"></label>
+    <label>Pages per day <span class="hint">credits</span><input data-k="firecrawl_pages_per_day" type="number" min="0" max="50" value="${s.firecrawl_pages_per_day}"></label>
+    <label>Apify API token <span class="hint">${SCRAPERS.apify ? 'saved ✓ (type to replace)' : 'apify.com → Settings → Integrations'}</span><input id="key-apify" type="password" autocomplete="off" placeholder="apify_api_…"></label>
+    <label>Jobs per country <span class="hint">caps cost</span><input data-k="apify_items_per_country" type="number" min="5" max="100" value="${s.apify_items_per_country}"></label>
   </div></fieldset>
   <fieldset><legend>Email (Gmail)</legend><div class="grid">
     <label>Gmail address<input id="gmail-addr" type="email" value="${esc(s.gmail_address || '')}" placeholder="you@gmail.com"></label>
@@ -261,7 +272,12 @@ $('#save-settings').onclick = async () => {
     try { await api('/api/gmail', { method: 'PUT', body: JSON.stringify({ address: addr, app_password: pass || null }) }); SETTINGS.gmail_address = addr; await refreshStatus(); }
     catch (e) { banner(e.message, true); }
   }
+  const keys = {};
+  for (const k of ['firecrawl', 'apify']) { const v = $('#key-' + k)?.value.trim(); if (v) keys[k] = v; }
+  if (Object.keys(keys).length) SCRAPERS = await api('/api/scrapers', { method: 'PUT', body: JSON.stringify(keys) });
+  SETTINGS.max_age_days = Math.min(SETTINGS.max_age_days || 15, 15);
   SETTINGS = await api('/api/settings', { method: 'PUT', body: JSON.stringify(SETTINGS) });
+  $('#settings-form').innerHTML = settingsHTML();
   $('#settings-state').textContent = 'Saved ✓';
   setTimeout(() => $('#settings-state').textContent = '', 2000);
 };
@@ -281,14 +297,15 @@ function cardHTML(j) {
     <div class="t" data-open="${j.id}">${esc(j.title)}</div>
     <div class="c">${esc(j.company)}</div>
     <div class="l">${esc(j.location || '')}${j.remote ? ' · Remote' : ''}${j.salary ? ' · ' + esc(j.salary) : ''}</div>
-    <div class="row">${j.match_score ? `<span class="match ${j.match_score >= 60 ? 'hi' : j.match_score >= 40 ? 'mid' : 'lo'}">${j.match_score}% match</span>` : ''}<span class="chip">${esc(j.source)}</span><span class="muted">${age(j.posted_at || j.first_seen)}</span>${MAIL[j.id] ? `<span class="chip mail" data-open="${j.id}">✉ ${MAIL[j.id]}</span>` : ''}</div>
+    <div class="row">${j.match_score ? `<span class="match ${j.match_score >= 60 ? 'hi' : j.match_score >= 40 ? 'mid' : 'lo'}">${j.match_score}% match</span>` : ''}${j.job_type === 'internship' ? `<span class="chip intern">Internship${j.paid ? ' · ' + (j.paid === 'paid' ? 'Paid' : 'Unpaid') : ''}</span>` : ''}<span class="chip">${esc(j.source)}</span><span class="muted">${age(j.posted_at || j.first_seen)}</span>${MAIL[j.id] ? `<span class="chip mail" data-open="${j.id}">✉ ${MAIL[j.id]}</span>` : ''}</div>
     <div class="row">${applyBtn}<a class="button" href="${esc(j.url)}" target="_blank" rel="noopener">Open</a>${save}</div>
   </div>`;
 }
 function renderBoard() {
   const q = $('#search').value.trim().toLowerCase(), src = $('#filter-source').value;
-  const min = +$('#filter-match').value || 0;
-  const jobs = JOBS.filter(j => (!src || j.source === src) && (j.match_score || 0) >= min && (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)));
+  const min = +$('#filter-match').value || 0, kind = $('#filter-kind').value;
+  const kindOk = j => !kind || (kind === 'job' ? j.job_type !== 'internship' : j.job_type === 'internship' && (kind === 'internship' || j.paid === kind));
+  const jobs = JOBS.filter(j => (!src || j.source === src) && (j.match_score || 0) >= min && kindOk(j) && (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)));
   $('#board').innerHTML = COLUMNS.map(([k, label]) => {
     const list = jobs.filter(j => j.status === k), n = shown[k] || LIMIT;
     if (k === 'new' || k === 'saved') list.sort((a, b) => (b.match_score || 0) - (a.match_score || 0));
@@ -316,6 +333,7 @@ $('#board').addEventListener('drop', e => {
 $('#search').oninput = renderBoard;
 $('#filter-source').onchange = renderBoard;
 $('#filter-match').onchange = renderBoard;
+$('#filter-kind').onchange = renderBoard;
 let MAIL = {};
 async function loadMail() {
   const rows = await api('/api/outreach');
@@ -473,7 +491,10 @@ function show(view) {
   $$('.tab').forEach(t => t.classList.toggle('active', t.dataset.view === view));
   $$('.view').forEach(v => v.hidden = v.id !== 'view-' + view);
   if (view === 'profile') renderStep();
-  if (view === 'settings') $('#settings-form').innerHTML = settingsHTML();
+  if (view === 'settings') {
+    $('#settings-form').innerHTML = settingsHTML();
+    api('/api/scrapers').then(s => { SCRAPERS = s; if (!$('#view-settings').hidden) $('#settings-form').innerHTML = settingsHTML(); }).catch(() => {});
+  }
   if (view === 'runs') renderRuns();
   if (view === 'boards') renderBoards();
   if (view === 'board') loadJobs();
@@ -511,6 +532,15 @@ async function poll() {
   renderQuestions();
   if (!$('#view-board').hidden) { await loadMail(); await loadJobs(); }
 }
+
+// ---------------------------------------------------------------- theme
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  localStorage.setItem('sara-theme', t);
+  $('#btn-theme').textContent = t === 'dark' ? '☀' : '☾';
+}
+setTheme(document.documentElement.dataset.theme || 'light');
+$('#btn-theme').onclick = () => setTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 
 (async function init() {
   [STATUS, PROFILE, SETTINGS] = await Promise.all([api('/api/status'), api('/api/profile'), api('/api/settings')]);

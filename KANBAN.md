@@ -23,6 +23,11 @@ Last updated: 2026-12-21 (milestone 2)
 - [x] HR email finder (post + company site, ranked, no guessing) and AI-drafted personal email
 - [x] Gmail sending via app password in Windows Credential Manager; sends only on click
 - [x] Job boards directory: 20 boards, signed-in detection from Sara's browser, counts, personal notes
+- [x] Milestone 3: 15-day freshness rule (ingest + board), unknown dates dropped unless the site filtered by date
+- [x] Internships, paid/unpaid detection; Internshala source; LinkedIn/Indeed internship searches; board filter
+- [x] Every-country search: rotating daily batch (195 countries / 15 days), Indeed country sites
+- [x] Optional Firecrawl (search pages + JS job descriptions) and Apify (LinkedIn + Indeed actors), keys in Credential Manager
+- [x] Dark mode with one toggle, no flash on load
 
 ## To do / ideas
 - [ ] Try Apply on real Greenhouse, Lever, Ashby and LinkedIn Easy Apply forms; tune field rules from what turns up
@@ -30,6 +35,8 @@ Last updated: 2026-12-21 (milestone 2)
 - [ ] Generate a PDF cover letter for "upload cover letter" fields
 - [ ] Try the full flow on a real resume and real postings; tune the XYZ prompt and match weights
 - [ ] Follow-up reminder emails a week after sending
+- [ ] Try Firecrawl and Apify with real keys; confirm actor field names on a real run
+- [ ] LinkedIn rate-limits after ~4 countries: countries cut short today aren't retried until their next turn
 - [ ] Mark replies (Gmail inbox read) to move cards to Interview
 - [ ] Optional: encrypt `data/profile` at rest (Windows DPAPI)
 - [ ] Find Greenhouse/Lever/Ashby board names automatically from company names

@@ -13,7 +13,8 @@ from urllib.parse import quote, quote_plus
 
 from bs4 import BeautifulSoup
 
-from .base import UA, Partial, client, keep, to_iso
+from .base import UA, Partial, client, keep, max_age, relative_to_iso, to_iso
+from .countries import INDEED, search_locations
 
 
 def _pause(a: float = 1.5, b: float = 3.5) -> None:
@@ -28,18 +29,52 @@ def _searches(settings: dict) -> list[tuple[str, str]]:
 
 # ---------------- LinkedIn (public guest job search) ----------------
 
+_STOP = {"developer", "development", "engineer", "engineering", "software", "junior", "senior", "associate",
+         "graduate", "trainee", "intern", "internship", "and", "the", "of", "for", "i", "ii", "1"}
+
+
+def role_groups(settings: dict, size: int = 4) -> list[str]:
+    """'"Python Developer" OR "Django Developer" OR ...' - one request covers several roles."""
+    kws = [k.strip() for k in settings.get("keywords", []) if k.strip()]
+    return [" OR ".join(f'"{k}"' for k in kws[i:i + size]) for i in range(0, len(kws), size)] or [""]
+
+
+def intern_query(settings: dict) -> str:
+    """Core skills of the roles ('Python', 'Django', 'Java') for internship searches."""
+    core: list[str] = []
+    for k in settings.get("keywords", []):
+        for w in re.findall(r"[A-Za-z0-9+#.]+", k):
+            if w.lower() not in _STOP and w.lower() not in [c.lower() for c in core]:
+                core.append(w)
+    return " OR ".join(core[:6]) or "software"
+
+
 def linkedin(settings: dict) -> list[dict]:
     out, seen = [], set()
-    days = max(1, int(settings.get("max_age_days") or 7))
+    days = max_age(settings)
+    own = {l.lower() for l in settings.get("locations", []) if l.strip()}
+    searches = []                                  # (keywords, location, pages, internship?)
+    for loc in search_locations(settings):
+        pages = (0, 25, 50) if loc.lower() in own else (0,)
+        for g in role_groups(settings):
+            searches.append((g, loc, pages, False))
+        if settings.get("include_internships", True):
+            searches.append((intern_query(settings), loc, (0,), True))
     with client() as c:
-        for kw, loc in _searches(settings):
+        for kw, loc, pages, intern in searches:
             remote = loc.lower() == "remote"
-            for start in (0, 25, 50):
-                params = {"keywords": kw, "location": "Worldwide" if remote else loc,
+            for start in pages:
+                params = {"keywords": kw, "location": "Worldwide" if remote or not loc else loc,
                           "f_TPR": f"r{days * 86400}", "start": start}
                 if remote:
                     params["f_WT"] = "2"
-                r = c.get("https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search", params=params)
+                if intern:
+                    params["f_E"] = "1"            # experience level: internship
+                url = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+                r = c.get(url, params=params)
+                if r.status_code in (429, 999):          # slow down once, then give up for today
+                    time.sleep(random.uniform(60, 90))
+                    r = c.get(url, params=params)
                 if r.status_code in (429, 999):
                     raise Partial(out, f"LinkedIn rate-limited (HTTP {r.status_code}); kept {len(out)} jobs found before that")
                 if r.status_code != 200 or not r.text.strip():
@@ -52,7 +87,9 @@ def linkedin(settings: dict) -> list[dict]:
                         continue
                     seen.add(job["external_id"])
                     job["remote"] = remote or "remote" in job["location"].lower()
-                    if keep(job, settings, check_location=False):
+                    if intern:
+                        job["job_type"] = "internship"
+                    if keep(job, settings, check_location=False, server_filtered=True):
                         out.append(job)
                 _pause()
     return out
@@ -108,7 +145,7 @@ def naukri(settings: dict) -> list[dict]:
     from playwright.sync_api import sync_playwright
 
     out, seen = [], set()
-    days = int(settings.get("max_age_days") or 7)
+    days = max_age(settings)
     age = 1 if days <= 1 else 3 if days <= 3 else 7 if days <= 7 else 15
     with sync_playwright() as pw:
         browser, page = _browser_page(pw)
@@ -139,7 +176,7 @@ def naukri(settings: dict) -> list[dict]:
                     if job["url"] in seen:
                         continue
                     seen.add(job["url"])
-                    if keep(job, settings, check_location=False):
+                    if keep(job, settings, check_location=False, server_filtered=True):
                         out.append(job)
                 _pause(3, 6)
         finally:
@@ -170,6 +207,7 @@ def _naukri_dom(page) -> list[dict]:
         comp = card.query_selector("a.comp-name, .comp-name")
         loc = card.query_selector(".locWdth, .loc-wrap, .location")
         sal = card.query_selector(".sal-wrap, .salary")
+        age = card.query_selector(".job-post-day, .type-br, .fleft.postedDate")
         loc_text = loc.inner_text().strip() if loc else ""
         href = a.get_attribute("href") or ""
         jobs.append({
@@ -177,6 +215,7 @@ def _naukri_dom(page) -> list[dict]:
             "company": comp.inner_text().strip() if comp else "",
             "location": loc_text, "remote": "remote" in loc_text.lower(),
             "url": href, "apply_url": href, "salary": sal.inner_text().strip() if sal else "",
+            "posted_at": relative_to_iso(age.inner_text()) if age else "",
         })
     return jobs
 
@@ -186,17 +225,29 @@ def _naukri_dom(page) -> list[dict]:
 def indeed(settings: dict) -> list[dict]:
     from playwright.sync_api import sync_playwright
 
-    domain = settings.get("indeed_domain") or "in.indeed.com"
-    days = int(settings.get("max_age_days") or 7)
+    home = settings.get("indeed_domain") or "in.indeed.com"
+    days = max_age(settings)
+    own_locs = [l for l in settings.get("locations", []) if l.strip()] or [""]
+    groups = ["(" + " or ".join(f'"{k.strip()}"' for k in settings.get("keywords", [])[:6] if k.strip()) + ")"]
+    searches = [(home, kw, loc, "") for kw in settings.get("keywords", []) for loc in own_locs]
+    if settings.get("include_internships", True):
+        searches.append((home, intern_query(settings).replace(" OR ", " or "), "", "internship"))
+    if settings.get("search_all_countries", True):
+        abroad = [INDEED[c] for c in search_locations(settings) if c in INDEED and INDEED[c] != home][:3]
+        searches += [(d, groups[0], "", "") for d in abroad]
     out, seen = [], set()
     with sync_playwright() as pw:
         browser, page = _browser_page(pw)
         try:
-            for kw, loc in _searches(settings):
-                url = f"https://{domain}/jobs?q={quote_plus(kw)}&l={quote_plus(loc)}&fromage={min(days, 14)}"
+            for domain, kw, loc, jt in searches:
+                url = f"https://{domain}/jobs?q={quote_plus(kw)}&l={quote_plus(loc)}&fromage={days}"
+                if jt:
+                    url += f"&jt={jt}"
                 page.goto(url, wait_until="domcontentloaded", timeout=45000)
                 page.wait_for_timeout(4000)
                 if _blocked(page):
+                    if out:
+                        raise Partial(out, f"Indeed blocked the browser (bot check) on {domain}; kept {len(out)} jobs")
                     raise RuntimeError("Indeed blocked the browser (bot check); skipped")
                 results = page.evaluate("""() => {
                     try { return window.mosaic.providerData['mosaic-provider-jobcards'].metaData
@@ -218,7 +269,9 @@ def indeed(settings: dict) -> list[dict]:
                         "description": re.sub(r"<[^>]+>", " ", j.get("snippet", "")),
                         "posted_at": to_iso(j.get("pubDate")),
                     }
-                    if keep(job, settings, check_location=False):
+                    if jt:
+                        job["job_type"] = "internship"
+                    if keep(job, settings, check_location=False, server_filtered=True):
                         out.append(job)
                 _pause(4, 8)
         finally:

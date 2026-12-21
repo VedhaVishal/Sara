@@ -7,6 +7,13 @@ to that job, and stops at the **Submit** button. You review the form and click S
 - Upload your resume once: Sara reads it, fills your profile, rewrites it in Google's XYZ format
   ("Accomplished X as measured by Y, by doing Z") and picks the roles you fit for the daily search.
 - Every job gets a match score against your resume; the board shows best matches first.
+- Only postings from the last **15 days** are kept, and older ones drop off the New/Saved columns
+  (anything you applied to stays).
+- **Internships too**, paid and unpaid (Internshala, LinkedIn, Indeed), with a filter for each.
+- **Every country**: each day searches your own locations plus the next batch of ~13 countries,
+  so all 195 come round every 15 days without getting blocked.
+- Optional **Firecrawl** and **Apify** keys add hosted scrapers for sites that block Sara's own browser.
+- Light and dark mode (button at the top right).
 - Each application gets its own tailored resume (PDF), using only facts from your resume.
 - After you apply, Sara looks for a real HR email (job post + company website, never guessed) and drafts a
   short personal email with the tailored resume attached. You read it and click Send.
@@ -79,6 +86,18 @@ In testing, Naukri and Indeed block headless browsers, so expect those two to sh
 - **LinkedIn**: Easy Apply jobs are opened and filled step by step. For other jobs, click *Apply* and Sara fills the company's form in the new tab.
 - **Naukri**: its *Apply* button can submit in one click, so Sara never presses it.
 - **Workday**: needs an account per company. Create or sign in yourself; Sara fills the steps after that.
+
+### Optional: Firecrawl and Apify
+
+Both are paid hosted scrapers; Sara works without them. With a key saved under
+**Search & sources → Scraper services** they run in the daily fetch:
+
+- **Firecrawl** (firecrawl.dev) reads Indeed in other countries and foundit, which block plain browsers,
+  and reads job descriptions that need JavaScript. "Pages per day" caps credits.
+- **Apify** (apify.com) runs hosted LinkedIn and Indeed scrapers for today's countries.
+  "Jobs per country" caps what a run costs.
+
+Keys are stored in Windows Credential Manager.
 
 ### Gmail setup (for sending HR emails)
 

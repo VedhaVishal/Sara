@@ -25,7 +25,9 @@ DEFAULT_SETTINGS: dict = {
     "locations": [],                    # e.g. ["Bengaluru", "Remote"]
     "exclude_keywords": [],             # titles containing these are skipped, e.g. ["senior", "lead"]
     "title_must_match": True,           # for broad feeds, keep only titles containing a keyword
-    "max_age_days": 14,                 # ignore postings older than this
+    "max_age_days": 15,                 # ignore postings older than this (15 at most)
+    "include_internships": True,        # also fetch internships, paid and unpaid
+    "search_all_countries": True,       # search every country, a batch per day (all in ~15 days)
     "indeed_domain": "in.indeed.com",
     # Company career boards (public ATS APIs)
     "greenhouse_boards": [],            # board tokens, e.g. ["stripe", "airbnb"]
@@ -42,7 +44,12 @@ DEFAULT_SETTINGS: dict = {
         "linkedin": True,
         "naukri": True,
         "indeed": True,
+        "internshala": True,
+        "firecrawl": True,              # runs only once an API key is saved
+        "apify": True,                  # runs only once an API key is saved
     },
+    "firecrawl_pages_per_day": 6,       # each page costs Firecrawl credits
+    "apify_items_per_country": 20,      # caps what Apify charges per run
     # Apply agent
     "auto_next": True,                  # click Next/Continue/Review between steps (never Submit)
     "tailor_resume": True,              # make a job-specific XYZ resume for every application
@@ -77,5 +84,6 @@ def save_settings(settings: dict) -> dict:
     sources = {**merged["sources"], **settings.get("sources", {})}
     merged.update({k: v for k, v in settings.items() if k in DEFAULT_SETTINGS})
     merged["sources"] = sources
+    merged["max_age_days"] = max(1, min(int(merged.get("max_age_days") or 15), 15))   # 15-day rule
     SETTINGS_PATH.write_text(json.dumps(merged, indent=2), encoding="utf-8")
     return merged
