@@ -5,3 +5,6 @@ playwright>=1.45
 python-multipart>=0.0.9
 beautifulsoup4>=4.12
 pytest>=8
+pypdf>=4
+python-docx>=1.1
+keyring>=24

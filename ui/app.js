@@ -20,6 +20,10 @@ const COLUMNS = [
 const YN = ['', 'Yes', 'No'];
 const EEO = ['', 'Prefer not to say'];
 const STEPS = [
+  { title: 'Resume', hint: 'Start here: Sara reads your resume and fills in the rest of the profile for you. PDF or DOCX.', resume: true, fields: [
+    ['summary', 'Short professional summary', 'textarea', 0, 'Used for "Tell us about yourself" fields', 'full'],
+    ['cover_letter', 'Cover letter template', 'textarea', 0, 'Use {company} and {title}; Sara fills them in per job.', 'full'],
+  ]},
   { title: 'About you', hint: 'Basic details every application asks for.', fields: [
     ['personal.first_name', 'First name', 'text', 1], ['personal.last_name', 'Last name', 'text', 1],
     ['personal.middle_name', 'Middle name'], ['personal.preferred_name', 'Preferred name'],
@@ -35,10 +39,6 @@ const STEPS = [
   { title: 'Links', hint: 'Full URLs, e.g. https://linkedin.com/in/you', fields: [
     ['links.linkedin', 'LinkedIn', 'url'], ['links.github', 'GitHub', 'url'], ['links.portfolio', 'Portfolio / website', 'url'],
     ['links.leetcode', 'LeetCode', 'url'], ['links.twitter', 'X / Twitter', 'url'], ['links.other', 'Other link', 'url'],
-  ]},
-  { title: 'Resume & summary', hint: 'Sara uploads this resume to every application. PDF works best.', resume: true, fields: [
-    ['summary', 'Short professional summary', 'textarea', 0, 'Used for "Tell us about yourself" fields', 'full'],
-    ['cover_letter', 'Cover letter template', 'textarea', 0, 'Use {company} and {title}; Sara fills them in per job.', 'full'],
   ]},
   { title: 'Current work & pay', hint: 'Leave blank what does not apply (e.g. fresher: experience 0).', fields: [
     ['work.current_title', 'Current job title'], ['work.current_company', 'Current company'],
@@ -118,9 +118,44 @@ function renderStep() {
   if (s.resume) html += `<div class="dropzone ${STATUS.missing?.includes('resume') ? '' : 'ok'}" id="dz">
       <strong id="dz-text">${STATUS.missing?.includes('resume') ? 'Upload your resume (PDF / DOC / DOCX)' : 'Resume uploaded ✓ — upload again to replace'}</strong>
       <p class="muted">Drag a file here or <label style="display:inline;color:var(--accent);cursor:pointer">browse<input type="file" id="resume" accept=".pdf,.doc,.docx" hidden></label></p></div>`;
+  if (s.resume) html += '<div id="parse-box"></div>';
   html += `<div class="grid">${s.fields.map(d => fieldHTML(d, get(PROFILE, d[0]))).join('')}</div>`;
   f.innerHTML = html;
-  if (s.resume) wireResume();
+  if (s.resume) { wireResume(); renderParse(); }
+}
+
+const LABELS = { 'personal.first_name': 'first name', 'personal.last_name': 'last name', 'personal.middle_name': 'middle name',
+  'personal.email': 'email', 'personal.phone': 'phone', 'personal.phone_country_code': 'country code', 'address.city': 'city',
+  'address.state': 'state', 'address.country': 'country', 'address.postal_code': 'PIN code', 'address.line1': 'address',
+  'links.linkedin': 'LinkedIn', 'links.github': 'GitHub', 'links.portfolio': 'portfolio', 'links.leetcode': 'LeetCode',
+  'work.current_title': 'current title', 'work.current_company': 'current company', 'work.total_experience_years': 'experience' };
+function renderParse() {
+  const box = $('#parse-box'); if (!box) return;
+  const p = STATUS.parse || {};
+  const xyz = STATUS.has_master_resume ? '<a class="button" href="/api/profile/resume-xyz" target="_blank">View your resume in XYZ format</a>' : '';
+  const again = STATUS.missing?.includes('resume') ? '' : '<button type="button" id="reparse">Read resume again</button>';
+  if (p.running) box.innerHTML = '<div class="parse-box"><span class="spin"></span>Reading your resume with Claude and filling your profile… this takes about a minute.</div>';
+  else if (p.error) box.innerHTML = `<div class="parse-box err">${esc(p.error)}<div class="row-btns">${again}</div></div>`;
+  else if (p.result) {
+    const ch = p.result.changed.map(k => LABELS[k] || k.split('.').pop()).join(', ');
+    box.innerHTML = `<div class="parse-box"><strong>Done.</strong> Filled from your resume: ${esc(ch || 'nothing new')}. Check each step and fix anything that's off.
+      <div style="margin-top:8px">Roles you fit (added to your job search):</div>
+      <div class="kw">${p.result.suggested_roles.map(r => `<span class="chip">${esc(r)}</span>`).join('')}</div>
+      <div class="row-btns">${xyz}<button type="button" class="primary" id="fetch-matching">Find matching jobs now</button>${again}</div></div>`;
+  } else if (STATUS.has_master_resume) box.innerHTML = `<div class="parse-box">Your resume has been read. <div class="row-btns">${xyz}${again}</div></div>`;
+  else box.innerHTML = '';
+  $('#reparse') && ($('#reparse').onclick = async () => { await api('/api/profile/reparse', { method: 'POST' }); await refreshStatus(); renderParse(); waitParse(); });
+  $('#fetch-matching') && ($('#fetch-matching').onclick = () => { show('board'); $('#btn-ingest').click(); });
+}
+async function waitParse() {
+  while (true) {
+    await new Promise(r => setTimeout(r, 2500));
+    await refreshStatus();
+    if (!STATUS.parse?.running) break;
+  }
+  [PROFILE, SETTINGS] = await Promise.all([api('/api/profile'), api('/api/settings')]);
+  if (STEPS[step].resume) renderStep(); else renderParse();
+  if (STATUS.parse?.result) banner('Profile filled from your resume. Review the steps, then press Finish.');
 }
 
 function wireResume() {
@@ -128,7 +163,12 @@ function wireResume() {
   const send = async file => {
     const fd = new FormData(); fd.append('file', file);
     $('#dz-text').textContent = 'Uploading…';
-    try { await api('/api/profile/resume', { method: 'POST', body: fd }); $('#dz-text').textContent = `${file.name} uploaded ✓`; dz.classList.add('ok'); await refreshStatus(); }
+    try {
+      const r = await api('/api/profile/resume', { method: 'POST', body: fd });
+      $('#dz-text').textContent = `${file.name} uploaded ✓`; dz.classList.add('ok');
+      await refreshStatus(); renderParse();
+      if (r.parsing) waitParse();
+    }
     catch (e) { $('#dz-text').textContent = 'Upload failed: ' + e.message; }
   };
   inp.onchange = () => inp.files[0] && send(inp.files[0]);
@@ -185,6 +225,18 @@ function settingsHTML() {
   <fieldset><legend>Sources</legend><div class="sources">${Object.entries(SOURCE_INFO).map(([k, v]) =>
     `<label class="check"><input type="checkbox" data-src="${k}" ${s.sources[k] ? 'checked' : ''}> ${v}</label>`).join('')}</div>
     <p class="muted">LinkedIn, Naukri and Indeed don't allow automated scraping in their terms and often block it. Sara runs them logged-out and skips them when blocked.</p></fieldset>
+  <fieldset><legend>AI (Claude Code CLI)</legend><div class="grid">
+    <p class="muted full" style="margin:0">${STATUS.ai_available ? '✓ Claude Code found on this computer.' : '⚠ Claude Code not found: install it from claude.com/claude-code and run <code>claude</code> once to sign in. Without it Sara still applies, but can\'t read resumes, tailor them or write emails.'}</p>
+    <label>Model<select data-k="ai_model">${[['', 'Claude Code default'], ['sonnet', 'Sonnet (faster)'], ['opus', 'Opus (best)'], ['haiku', 'Haiku (cheapest)']].map(([v, l]) => `<option value="${v}" ${s.ai_model === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="check full"><input type="checkbox" data-k="tailor_resume" ${s.tailor_resume ? 'checked' : ''}> Tailor my resume (Google XYZ bullets) to every job I apply to</label>
+    <label class="check full"><input type="checkbox" data-k="auto_draft_email" ${s.auto_draft_email ? 'checked' : ''}> After I apply, look for an HR email and draft a personal message (I still press Send)</label>
+    ${s.suggested_roles?.length ? `<div class="full"><span class="muted">Roles from your resume:</span><div class="kw">${s.suggested_roles.map(r => `<span class="chip">${esc(r)}</span>`).join('')}</div></div>` : ''}
+  </div></fieldset>
+  <fieldset><legend>Email (Gmail)</legend><div class="grid">
+    <label>Gmail address<input id="gmail-addr" type="email" value="${esc(s.gmail_address || '')}" placeholder="you@gmail.com"></label>
+    <label>App password <span class="hint">${STATUS.gmail_ready ? 'saved ✓ (type to replace)' : '16 letters from Google'}</span><input id="gmail-pass" type="password" autocomplete="new-password" placeholder="xxxx xxxx xxxx xxxx"></label>
+    <p class="muted full" style="margin:0">Google Account → Security → 2-Step Verification → App passwords → create one named "Sara". It's stored in Windows Credential Manager, not in Sara's files. Sara only sends when you click Send.</p>
+  </div></fieldset>
   <fieldset><legend>Company career boards</legend><div class="grid">
     <label class="full">Greenhouse board names <span class="hint">from boards.greenhouse.io/<b>name</b></span><input data-k="greenhouse_boards" value="${list('greenhouse_boards')}"></label>
     <label class="full">Lever company names <span class="hint">from jobs.lever.co/<b>name</b></span><input data-k="lever_boards" value="${list('lever_boards')}"></label>
@@ -196,6 +248,7 @@ function collectSettings(root) {
     const k = el.dataset.k;
     if (el.type === 'checkbox') SETTINGS[k] = el.checked;
     else if (el.type === 'number') SETTINGS[k] = +el.value || 0;
+    else if (el.tagName === 'SELECT') SETTINGS[k] = el.value;
     else if (Array.isArray(SETTINGS[k])) SETTINGS[k] = el.value.split(',').map(x => x.trim()).filter(Boolean);
     else SETTINGS[k] = el.value.trim();
   }
@@ -203,6 +256,11 @@ function collectSettings(root) {
 }
 $('#save-settings').onclick = async () => {
   collectSettings($('#settings-form'));
+  const addr = $('#gmail-addr')?.value.trim(), pass = $('#gmail-pass')?.value.trim();
+  if (addr && (pass || addr !== SETTINGS.gmail_address)) {
+    try { await api('/api/gmail', { method: 'PUT', body: JSON.stringify({ address: addr, app_password: pass || null }) }); SETTINGS.gmail_address = addr; await refreshStatus(); }
+    catch (e) { banner(e.message, true); }
+  }
   SETTINGS = await api('/api/settings', { method: 'PUT', body: JSON.stringify(SETTINGS) });
   $('#settings-state').textContent = 'Saved ✓';
   setTimeout(() => $('#settings-state').textContent = '', 2000);
@@ -223,15 +281,17 @@ function cardHTML(j) {
     <div class="t" data-open="${j.id}">${esc(j.title)}</div>
     <div class="c">${esc(j.company)}</div>
     <div class="l">${esc(j.location || '')}${j.remote ? ' · Remote' : ''}${j.salary ? ' · ' + esc(j.salary) : ''}</div>
-    <div class="row"><span class="chip">${esc(j.source)}</span><span class="muted">${age(j.posted_at || j.first_seen)}</span></div>
+    <div class="row">${j.match_score ? `<span class="match ${j.match_score >= 60 ? 'hi' : j.match_score >= 40 ? 'mid' : 'lo'}">${j.match_score}% match</span>` : ''}<span class="chip">${esc(j.source)}</span><span class="muted">${age(j.posted_at || j.first_seen)}</span>${MAIL[j.id] ? `<span class="chip mail" data-open="${j.id}">✉ ${MAIL[j.id]}</span>` : ''}</div>
     <div class="row">${applyBtn}<a class="button" href="${esc(j.url)}" target="_blank" rel="noopener">Open</a>${save}</div>
   </div>`;
 }
 function renderBoard() {
   const q = $('#search').value.trim().toLowerCase(), src = $('#filter-source').value;
-  const jobs = JOBS.filter(j => (!src || j.source === src) && (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)));
+  const min = +$('#filter-match').value || 0;
+  const jobs = JOBS.filter(j => (!src || j.source === src) && (j.match_score || 0) >= min && (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)));
   $('#board').innerHTML = COLUMNS.map(([k, label]) => {
     const list = jobs.filter(j => j.status === k), n = shown[k] || LIMIT;
+    if (k === 'new' || k === 'saved') list.sort((a, b) => (b.match_score || 0) - (a.match_score || 0));
     return `<div class="col" data-status="${k}"><h3>${label}<span class="pill">${list.length}</span></h3>
       <div class="cards">${list.slice(0, n).map(cardHTML).join('')}
       ${list.length > n ? `<button class="more ghost" data-more="${k}">Show ${Math.min(LIMIT, list.length - n)} more</button>` : ''}</div></div>`;
@@ -255,6 +315,13 @@ $('#board').addEventListener('drop', e => {
 });
 $('#search').oninput = renderBoard;
 $('#filter-source').onchange = renderBoard;
+$('#filter-match').onchange = renderBoard;
+let MAIL = {};
+async function loadMail() {
+  const rows = await api('/api/outreach');
+  const label = { draft: 'email ready', sent: 'emailed', no_email: 'no HR email', pending: 'finding email…', failed: 'email failed' };
+  MAIL = Object.fromEntries(rows.map(o => [o.job_id, label[o.status] || o.status]));
+}
 
 async function moveJob(id, status) {
   await api(`/api/jobs/${id}`, { method: 'PATCH', body: JSON.stringify({ status }) });
@@ -284,10 +351,90 @@ async function openJob(id) {
   $('#jd-status').innerHTML = STATUS.statuses.map(s => `<option ${s === j.status ? 'selected' : ''}>${s}</option>`).join('');
   $('#jd-open').href = j.url;
   $('#job-dialog').showModal();
+  renderTailored(j); renderOutreach(j);
 }
 $('#jd-status').onchange = () => moveJob(CURRENT.id, $('#jd-status').value);
 $('#jd-notes').onchange = () => api(`/api/jobs/${CURRENT.id}`, { method: 'PATCH', body: JSON.stringify({ notes: $('#jd-notes').value }) });
 $('#jd-apply').onclick = () => { $('#job-dialog').close(); applyJob(CURRENT.id); };
+
+async function renderTailored(j) {
+  const info = await api(`/api/jobs/${j.id}/tailored`);
+  const view = $('#jd-resume-view');
+  if (info.file) {
+    $('#jd-resume-state').textContent = 'made ' + age(info.at);
+    $('#jd-resume-body').innerHTML = `${esc(info.file)}<div class="kw">${info.matched_keywords.map(k => `<span class="chip">${esc(k)}</span>`).join('')}${info.missing_keywords.map(k => `<span class="chip miss" title="In the job, not on your resume">${esc(k)}</span>`).join('')}</div>`;
+    view.href = `/api/jobs/${j.id}/resume?t=${Date.now()}`; view.hidden = false; $('#jd-tailor').textContent = 'Re-tailor';
+  } else {
+    $('#jd-resume-state').textContent = '';
+    $('#jd-resume-body').textContent = STATUS.has_master_resume ? 'Made automatically when you press Apply, or now:' : 'Upload your resume in Profile first.';
+    view.hidden = true; $('#jd-tailor').textContent = 'Tailor now';
+  }
+}
+$('#jd-tailor').onclick = async () => {
+  const b = $('#jd-tailor'); b.disabled = true; b.innerHTML = '<span class="spin"></span>Tailoring… (about a minute)';
+  try { await api(`/api/jobs/${CURRENT.id}/tailor`, { method: 'POST' }); await renderTailored(CURRENT); }
+  catch (e) { banner(e.message, true); b.textContent = 'Tailor now'; }
+  b.disabled = false;
+};
+async function renderOutreach(j) {
+  const o = await api(`/api/jobs/${j.id}/outreach`), body = $('#jd-out-body'), st = $('#jd-out-state');
+  const state = { draft: 'draft ready', sent: 'sent ' + age(o.sent_at), no_email: 'no HR email found', pending: 'working…', failed: 'failed' };
+  st.textContent = state[o.status] || '';
+  if (!o.status) {
+    body.innerHTML = `<p class="muted" style="margin:0">After you apply, Sara looks for a real HR email on the job post and the company's site and drafts a short personal note with your tailored resume attached.</p>
+      <div class="row-btns"><button type="button" id="out-prepare">Find HR email &amp; draft now</button></div>`;
+  } else if (o.status === 'pending') {
+    body.innerHTML = '<p class="muted"><span class="spin"></span>Looking for an HR email and writing the draft…</p>';
+    setTimeout(() => CURRENT?.id === j.id && $('#job-dialog').open && renderOutreach(j), 3000);
+    return;
+  } else {
+    const opts = (o.emails || []).map(e => `<option value="${esc(e.email)}" ${e.email === o.to_email ? 'selected' : ''}>${esc(e.email)} — from ${esc(e.source)}</option>`).join('');
+    const sent = o.status === 'sent';
+    body.innerHTML = `<div class="out-grid">
+      ${o.error ? `<div class="muted" style="color:var(--warn)">${esc(o.error)}</div>` : ''}
+      <label>To ${opts ? `<select id="out-pick"><option value="">— pick —</option>${opts}</select>` : ''}<input id="out-to" type="email" value="${esc(o.to_email || '')}" placeholder="hr@company.com" ${sent ? 'disabled' : ''}></label>
+      <label>Subject<input id="out-subject" value="${esc(o.subject || '')}" ${sent ? 'disabled' : ''}></label>
+      <label>Message<textarea id="out-body" ${sent ? 'disabled' : ''}>${esc(o.body || '')}</textarea></label>
+      <div class="muted">Attachment: ${esc((o.attachment || '').split(/[\\/]/).pop() || 'none')}</div>
+      <div class="row-btns">${sent ? '' : `<button type="button" class="primary" id="out-send">Send email</button><button type="button" id="out-prepare">Search &amp; redraft</button>`}</div></div>`;
+    $('#out-pick') && ($('#out-pick').onchange = e => { if (e.target.value) $('#out-to').value = e.target.value; });
+    $('#out-send') && ($('#out-send').onclick = async () => {
+      if (!STATUS.gmail_ready) { banner('Add your Gmail address and app password under Search & sources first.', true); return; }
+      const to = $('#out-to').value.trim();
+      if (!to) { banner('Add a recipient email.', true); return; }
+      if (!confirm(`Send this email to ${to} from ${SETTINGS.gmail_address}?`)) return;
+      await api(`/api/jobs/${j.id}/outreach`, { method: 'PUT', body: JSON.stringify({ to_email: to, subject: $('#out-subject').value, body: $('#out-body').value }) });
+      try { await api(`/api/jobs/${j.id}/outreach/send`, { method: 'POST' }); banner(`Email sent to ${to}.`); }
+      catch (e) { banner(e.message, true); }
+      renderOutreach(j); loadMail().then(renderBoard);
+    });
+    for (const id of ['out-to', 'out-subject', 'out-body']) $('#' + id) && ($('#' + id).onchange = () =>
+      api(`/api/jobs/${j.id}/outreach`, { method: 'PUT', body: JSON.stringify({ to_email: $('#out-to').value, subject: $('#out-subject').value, body: $('#out-body').value }) }));
+  }
+  $('#out-prepare') && ($('#out-prepare').onclick = async () => { await api(`/api/jobs/${j.id}/outreach`, { method: 'POST' }); renderOutreach(j); });
+}
+
+// ---------------------------------------------------------------- job boards
+async function renderBoards() {
+  const rows = await api('/api/boards');
+  const sara = { auto: 'Fetches daily', browser: 'Fetches (best effort)', manual: 'Browse yourself' };
+  $('#boards-body').innerHTML = rows.map(b => `<tr data-key="${b.key}">
+    <td><a href="${esc(b.url)}" target="_blank" rel="noopener"><strong>${esc(b.name)}</strong></a><div class="muted">${esc(b.note || '')}</div></td>
+    <td>${esc(b.region)}</td>
+    <td>${sara[b.fetch]}${b.enabled === false ? ' <span class="muted">(off)</span>' : ''}${b.last_error ? `<div class="muted" style="color:var(--warn)" title="${esc(b.last_error)}">last run: ${/rate-limited|kept/.test(b.last_error) ? 'cut short' : 'blocked'}</div>` : ''}</td>
+    <td>${b.signed_in === true ? '<span class="yes">Yes</span>' : b.signed_in === false ? '<span class="no">No</span>' : b.login ? '<span class="muted">?</span>' : '<span class="muted">not needed</span>'}</td>
+    <td>${b.jobs} / ${b.applied}</td>
+    <td><input data-f="account" placeholder="email / username used" value="${esc(b.account || '')}"><input data-f="notes" placeholder="notes" value="${esc(b.notes || '')}" style="margin-top:4px">
+      <label class="check" style="font-size:12px;margin-top:4px"><input type="checkbox" data-f="profile_done" ${b.profile_done ? 'checked' : ''}> profile complete</label></td>
+    <td>${b.login ? `<button data-login="${esc(b.login)}">Sign in</button>` : ''}</td></tr>`).join('');
+  $$('#boards-body tr').forEach(tr => {
+    $$('[data-f]', tr).forEach(inp => inp.onchange = () => api(`/api/boards/${tr.dataset.key}`, { method: 'PUT',
+      body: JSON.stringify({ [inp.dataset.f]: inp.type === 'checkbox' ? inp.checked : inp.value }) }));
+    const b = $('[data-login]', tr);
+    if (b) b.onclick = async () => { await api('/api/browser/open', { method: 'POST', body: JSON.stringify({ url: b.dataset.login }) });
+      banner('Opened in Sara\'s browser window. Sign in there, then come back and refresh this page.'); };
+  });
+}
 
 // ---------------------------------------------------------------- questions
 async function renderQuestions() {
@@ -328,6 +475,7 @@ function show(view) {
   if (view === 'profile') renderStep();
   if (view === 'settings') $('#settings-form').innerHTML = settingsHTML();
   if (view === 'runs') renderRuns();
+  if (view === 'boards') renderBoards();
   if (view === 'board') loadJobs();
 }
 $$('.tab').forEach(t => t.onclick = () => show(t.dataset.view));
@@ -335,7 +483,7 @@ $$('.tab').forEach(t => t.onclick = () => show(t.dataset.view));
 async function refreshStatus() { STATUS = await api('/api/status'); }
 let LAST = '';
 async function loadJobs() {
-  const fresh = await api('/api/jobs'), sig = JSON.stringify(fresh);
+  const fresh = await api('/api/jobs'), sig = JSON.stringify(fresh) + JSON.stringify(MAIL);
   if (sig === LAST) return;            // don't re-render (and lose scroll) when nothing changed
   LAST = sig; JOBS = fresh;
   const sources = [...new Set(JOBS.map(j => j.source))].sort(), cur = $('#filter-source').value;
@@ -361,7 +509,7 @@ async function poll() {
   }
   wasRunning = STATUS.ingest_running;
   renderQuestions();
-  if (!$('#view-board').hidden) await loadJobs();
+  if (!$('#view-board').hidden) { await loadMail(); await loadJobs(); }
 }
 
 (async function init() {

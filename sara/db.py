@@ -84,6 +84,32 @@ def dedup_key(company: str, title: str, location: str) -> str:
     return hashlib.sha1(raw.encode()).hexdigest()
 
 
+OUTREACH_SCHEMA = """
+CREATE TABLE IF NOT EXISTS outreach (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_id      INTEGER NOT NULL UNIQUE,
+    emails      TEXT DEFAULT '[]',     -- candidates found: [{email, source, score}]
+    to_email    TEXT DEFAULT '',
+    subject     TEXT DEFAULT '',
+    body        TEXT DEFAULT '',
+    attachment  TEXT DEFAULT '',
+    status      TEXT DEFAULT 'pending', -- pending, no_email, draft, sent, failed
+    error       TEXT DEFAULT '',
+    created_at  TEXT,
+    sent_at     TEXT
+);
+"""
+_NEW_JOB_COLUMNS = {"match_score": "INTEGER DEFAULT 0", "tailored_resume": "TEXT DEFAULT ''", "tailored_at": "TEXT"}
+
+
+def _migrate(conn) -> None:
+    cols = {r[1] for r in conn.execute("PRAGMA table_info(jobs)")}
+    for name, decl in _NEW_JOB_COLUMNS.items():
+        if name not in cols:
+            conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} {decl}")
+    conn.executescript(OUTREACH_SCHEMA)
+
+
 @contextmanager
 def connect():
     config.ensure_dirs()
@@ -91,6 +117,7 @@ def connect():
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     conn.executescript(SCHEMA)
+    _migrate(conn)
     try:
         yield conn
         conn.commit()
@@ -129,11 +156,15 @@ def insert_jobs(jobs: list[dict], source: str) -> int:
                 ),
             )
             inserted += cur.rowcount
+    if inserted:
+        from . import match
+        match.score_new()
     return inserted
 
 
 def list_jobs(status: str | None = None, q: str | None = None, source: str | None = None) -> list[dict]:
-    sql = "SELECT id, source, title, company, location, remote, url, apply_url, salary, posted_at, first_seen, status, notes, applied_at FROM jobs WHERE 1=1"
+    sql = ("SELECT id, source, title, company, location, remote, url, apply_url, salary, posted_at, first_seen, "
+           "status, notes, applied_at, match_score, tailored_at FROM jobs WHERE 1=1")
     args: list = []
     if status:
         sql += " AND status = ?"
@@ -191,3 +222,37 @@ def last_run_time() -> str | None:
 def counts() -> dict:
     with connect() as conn:
         return {r[0]: r[1] for r in conn.execute("SELECT status, COUNT(*) FROM jobs GROUP BY status")}
+
+
+def set_fields(job_id: int, **fields) -> None:
+    """Sara's own enrichment of a job (description, match score, tailored resume). Never title/company/url."""
+    allowed = {"description", "match_score", "tailored_resume", "tailored_at"}
+    fields = {k: v for k, v in fields.items() if k in allowed}
+    if not fields:
+        return
+    with connect() as conn:
+        conn.execute(f"UPDATE jobs SET {', '.join(f'{k} = ?' for k in fields)} WHERE id = ?", (*fields.values(), job_id))
+
+
+# ---------------- outreach ----------------
+
+def get_outreach(job_id: int) -> dict | None:
+    with connect() as conn:
+        r = conn.execute("SELECT * FROM outreach WHERE job_id = ?", (job_id,)).fetchone()
+        return dict(r) if r else None
+
+
+def save_outreach(job_id: int, **fields) -> dict:
+    allowed = {"emails", "to_email", "subject", "body", "attachment", "status", "error", "sent_at"}
+    fields = {k: v for k, v in fields.items() if k in allowed}
+    with connect() as conn:
+        conn.execute("INSERT OR IGNORE INTO outreach (job_id, created_at) VALUES (?, ?)", (job_id, now()))
+        if fields:
+            conn.execute(f"UPDATE outreach SET {', '.join(f'{k} = ?' for k in fields)} WHERE job_id = ?", (*fields.values(), job_id))
+    return get_outreach(job_id)
+
+
+def list_outreach() -> list[dict]:
+    with connect() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT o.*, j.title, j.company FROM outreach o JOIN jobs j ON j.id = o.job_id ORDER BY o.id DESC")]

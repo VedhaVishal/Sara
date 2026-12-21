@@ -12,6 +12,7 @@
     <nav>
       <button data-view="board" class="tab active">Board</button>
       <button data-view="profile" class="tab">Profile</button>
+      <button data-view="boards" class="tab">Job boards</button>
       <button data-view="settings" class="tab">Search &amp; sources</button>
       <button data-view="runs" class="tab">Ingest log</button>
     </nav>
@@ -29,6 +30,7 @@
       <div class="toolbar">
         <input id="search" type="search" placeholder="Search title, company, location">
         <select id="filter-source"><option value="">All sources</option></select>
+        <select id="filter-match"><option value="0">Any match</option><option value="40">40%+ match</option><option value="60">60%+ match</option><option value="75">75%+ match</option></select>
         <span id="stats" class="muted"></span>
       </div>
       <div id="board" class="board"></div>
@@ -59,6 +61,13 @@
       <span id="settings-state" class="muted"></span>
     </section>
 
+    <!-- Job boards -->
+    <section id="view-boards" class="view" hidden>
+      <h2>Job boards</h2>
+      <p class="muted">Every board Sara knows. "Signed in" is read from Sara's own browser, so sign in there once (button below) and applications on that site stay logged in. Your notes stay on this computer; no passwords are stored.</p>
+      <table class="runs boards"><thead><tr><th>Board</th><th>Region</th><th>Sara</th><th>Signed in</th><th>Jobs / applied</th><th>Your account &amp; notes</th><th></th></tr></thead><tbody id="boards-body"></tbody></table>
+    </section>
+
     <!-- Runs -->
     <section id="view-runs" class="view narrow" hidden>
       <h2>Ingest log</h2>
@@ -73,6 +82,15 @@
       <header><div><h3 id="jd-title"></h3><div id="jd-sub" class="muted"></div></div><button class="ghost x" value="close">×</button></header>
       <div id="jd-meta" class="meta"></div>
       <div id="jd-desc" class="desc"></div>
+      <section class="panel" id="jd-resume">
+        <div class="panel-head"><strong>Tailored resume</strong><span id="jd-resume-state" class="muted"></span></div>
+        <div id="jd-resume-body" class="muted"></div>
+        <div class="row-btns"><a id="jd-resume-view" class="button" target="_blank" hidden>View PDF</a><button type="button" id="jd-tailor">Tailor now</button></div>
+      </section>
+      <section class="panel" id="jd-outreach">
+        <div class="panel-head"><strong>Email the hiring team</strong><span id="jd-out-state" class="muted"></span></div>
+        <div id="jd-out-body"></div>
+      </section>
       <label class="notes">Notes<textarea id="jd-notes" rows="3"></textarea></label>
       <footer>
         <select id="jd-status"></select>

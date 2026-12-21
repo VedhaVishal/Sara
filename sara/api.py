@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import threading
@@ -15,14 +16,15 @@ from fastapi import Body, FastAPI, File, HTTPException, Response, UploadFile
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import config, db, ingest
+from . import ai, boards, config, db, ingest, match, outreach, resume, tailor
 from . import profile as prof
 
 
 app = FastAPI(title="Sara", docs_url="/api/docs")
 
-_state = {"ingest_running": False, "last_summary": None}
-_apply_queue: deque[int] = deque()
+_state = {"ingest_running": False, "last_summary": None,
+          "parse": {"running": False, "error": None, "result": None}}
+_apply_queue: deque = deque()          # job ids, or {"open": url} for plain pages (board sign-in)
 _agent: dict = {"proc": None}
 _lock = threading.Lock()
 
@@ -42,6 +44,10 @@ def status():
         "agent_running": bool(proc and proc.poll() is None),
         "pending_questions": len(prof.pending_questions()),
         "statuses": db.STATUSES,
+        "ai_available": ai.available(),
+        "has_master_resume": resume.load_master() is not None,
+        "parse": _state["parse"],
+        "gmail_ready": outreach.gmail_ready(),
     }
 
 
@@ -66,7 +72,51 @@ async def upload_resume(file: UploadFile = File(...)):
         path = prof.save_resume(file.filename or "resume.pdf", content)
     except ValueError as e:
         raise HTTPException(400, str(e))
-    return {"saved": path.name, "size": len(content)}
+    started = _start_parse()
+    return {"saved": path.name, "size": len(content), "parsing": started}
+
+
+def _run_parse():
+    try:
+        _state["parse"]["result"] = resume.process_upload()
+        match.rescore_all()
+    except Exception as e:
+        _state["parse"]["error"] = str(e)
+    finally:
+        _state["parse"]["running"] = False
+
+
+def _start_parse() -> bool:
+    if not ai.available():
+        _state["parse"] = {"running": False, "result": None,
+                           "error": "Claude Code CLI not found, so the resume wasn't read automatically. Install it and sign in, then click 'Read resume again'."}
+        return False
+    with _lock:
+        if _state["parse"]["running"]:
+            return True
+        _state["parse"] = {"running": True, "error": None, "result": None}
+    threading.Thread(target=_run_parse, daemon=True).start()
+    return True
+
+
+@app.post("/api/profile/reparse")
+def reparse():
+    if not prof.resume_path():
+        raise HTTPException(400, "Upload a resume first")
+    return {"started": _start_parse(), "parse": _state["parse"]}
+
+
+@app.get("/api/profile/resume-xyz")
+def get_resume_xyz():
+    if not resume.XYZ_PDF.exists():
+        raise HTTPException(404, "No XYZ resume yet")
+    return FileResponse(resume.XYZ_PDF, media_type="application/pdf", filename="Resume_XYZ.pdf",
+                        content_disposition_type="inline")
+
+
+@app.get("/api/profile/master")
+def get_master():
+    return resume.load_master() or {}
 
 
 @app.get("/api/profile/resume")
@@ -110,7 +160,11 @@ def get_settings():
 
 @app.put("/api/settings")
 def put_settings(data: dict = Body(...)):
-    return config.save_settings(data)
+    before = config.load_settings()
+    saved = config.save_settings(data)
+    if before.get("keywords") != saved.get("keywords"):
+        threading.Thread(target=match.rescore_all, daemon=True).start()
+    return saved
 
 
 # ---------------- jobs ----------------
@@ -136,6 +190,8 @@ def patch_job(job_id: int, data: dict = Body(...)):
         raise HTTPException(400, str(e))
     if not j:
         raise HTTPException(404)
+    if data.get("status") == "applied":
+        _after_applied(job_id)
     return j
 
 
@@ -180,14 +236,135 @@ def apply(job_id: int):
         raise HTTPException(404)
     _apply_queue.append(job_id)
     db.update_job(job_id, status="applying")
+    if config.load_settings().get("tailor_resume", True):
+        threading.Thread(target=lambda: _safe(tailor.resume_for, job_id), daemon=True).start()
     _ensure_agent()
     return {"queued": True}
+
+
+def _safe(fn, *a):
+    try:
+        return fn(*a)
+    except Exception:
+        return None
+
+
+@app.get("/api/jobs/{job_id}/resume")
+def job_resume(job_id: int):
+    """The file the apply agent uploads: tailored, else XYZ master, else original. Waits for tailoring."""
+    if not db.get_job(job_id):
+        raise HTTPException(404)
+    path = tailor.resume_for(job_id)
+    if not path:
+        raise HTTPException(404, "No resume uploaded")
+    return FileResponse(path, filename=path.name, content_disposition_type="inline")
+
+
+@app.post("/api/jobs/{job_id}/tailor")
+def retailor(job_id: int):
+    try:
+        path = tailor.tailor(job_id, force=True)
+    except (ValueError, ai.AIError) as e:
+        raise HTTPException(400, str(e))
+    return {"file": path.name, **(tailor.tailored_info(job_id) or {})}
+
+
+@app.get("/api/jobs/{job_id}/tailored")
+def tailored(job_id: int):
+    return tailor.tailored_info(job_id) or {}
+
+
+# ---------------- HR outreach ----------------
+
+@app.get("/api/jobs/{job_id}/outreach")
+def get_outreach(job_id: int):
+    o = db.get_outreach(job_id)
+    if o:
+        o["emails"] = json.loads(o.get("emails") or "[]")
+    return o or {}
+
+
+@app.post("/api/jobs/{job_id}/outreach")
+def prepare_outreach(job_id: int):
+    if not db.get_job(job_id):
+        raise HTTPException(404)
+    db.save_outreach(job_id, status="pending")
+    threading.Thread(target=outreach.prepare, args=(job_id,), daemon=True).start()
+    return {"started": True}
+
+
+@app.put("/api/jobs/{job_id}/outreach")
+def edit_outreach(job_id: int, data: dict = Body(...)):
+    return db.save_outreach(job_id, **{k: data[k] for k in ("to_email", "subject", "body") if k in data})
+
+
+@app.post("/api/jobs/{job_id}/outreach/send")
+def send_outreach(job_id: int):
+    try:
+        return outreach.send(job_id)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    except Exception as e:
+        raise HTTPException(502, f"Sending failed: {e}")
+
+
+@app.get("/api/outreach")
+def all_outreach():
+    return db.list_outreach()
+
+
+@app.get("/api/gmail")
+def gmail_status():
+    return {"address": config.load_settings().get("gmail_address", ""), "ready": outreach.gmail_ready()}
+
+
+@app.put("/api/gmail")
+def gmail_set(data: dict = Body(...)):
+    if not data.get("address"):
+        raise HTTPException(400, "address required")
+    outreach.set_gmail(data["address"], data.get("app_password"))
+    return gmail_status()
+
+
+def _after_applied(job_id: int):
+    if config.load_settings().get("auto_draft_email", True) and not db.get_outreach(job_id):
+        threading.Thread(target=outreach.prepare, args=(job_id,), daemon=True).start()
+
+
+# ---------------- job boards ----------------
+
+@app.get("/api/boards")
+def get_boards():
+    return boards.directory()
+
+
+@app.put("/api/boards/{key}")
+def put_board(key: str, data: dict = Body(...)):
+    return boards.save_note(key, data)
+
+
+@app.post("/api/browser/open")
+def browser_open(data: dict = Body(...)):
+    url = data.get("url", "")
+    if not url.startswith("https://"):
+        raise HTTPException(400, "https URL required")
+    _apply_queue.append({"open": url})
+    _ensure_agent()
+    return {"opened": True}
+
+
+@app.post("/api/match/rescore")
+def rescore():
+    return {"scored": match.rescore_all()}
 
 
 @app.get("/api/apply/next")
 def apply_next():
     while _apply_queue:
-        j = db.get_job(_apply_queue.popleft())
+        item = _apply_queue.popleft()
+        if isinstance(item, dict):
+            return item
+        j = db.get_job(item)
         if j:
             return j
     return Response(status_code=204)
@@ -197,7 +374,9 @@ def apply_next():
 def apply_event(job_id: int, data: dict = Body(...)):
     ev = data.get("event")
     if ev == "submitted":
-        return db.update_job(job_id, status="applied")
+        j = db.update_job(job_id, status="applied")
+        _after_applied(job_id)
+        return j
     if ev == "opened":
         j = db.get_job(job_id)
         if j and j["status"] in ("new", "saved"):

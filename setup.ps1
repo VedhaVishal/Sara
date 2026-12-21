@@ -40,6 +40,12 @@ if (-not $NoSchedule) {
     Write-Host "Scheduled daily fetch at $Time (task: 'Sara Daily Job Fetch')." -ForegroundColor Green
 }
 
+if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
+    Write-Host ""
+    Write-Host "Optional: install Claude Code (https://claude.com/claude-code) and run 'claude' once to sign in." -ForegroundColor Yellow
+    Write-Host "Sara uses it to read your resume, tailor it per job and draft HR emails."
+}
+
 Write-Host ""
 Write-Host "Done. Start Sara with start.bat (or: .venv\Scripts\python -m sara)" -ForegroundColor Green
 Write-Host "First launch opens a short profile setup; fill it in once."

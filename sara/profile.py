@@ -86,6 +86,7 @@ def save_resume(filename: str, content: bytes) -> Path:
     ext = Path(filename).suffix.lower()
     if ext not in RESUME_EXTS:
         raise ValueError("Resume must be PDF, DOC or DOCX")
+    config.ensure_dirs()
     for old in config.PROFILE_DIR.glob("resume.*"):
         old.unlink()
     path = config.PROFILE_DIR / f"resume{ext}"

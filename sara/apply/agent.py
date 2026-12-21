@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import logging
 import re
+import threading
 import time
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -43,6 +44,7 @@ class Filler:
 
     def __init__(self, profile: dict, job: dict, resume: Path | None, auto_next: bool = True):
         self.profile, self.job, self.resume, self.auto_next = profile, job, resume, auto_next
+        self.resume_pending = False           # True while the tailored resume is still being made
         self.touched: set[str] = set()        # field ids we already handled (never re-fill after the user edits)
         self.unknown: dict[str, dict] = {}    # sid -> field we could not answer (current pass)
         self.asked: dict[str, dict] = {}      # every field we ever asked about (for harvesting answers)
@@ -78,6 +80,11 @@ class Filler:
         loc = frame.locator(f'[data-sara-id="{f["sid"]}"]')
         t = f["type"]
         if t == "file":
+            parent = getattr(self, "parent", None)
+            if parent and self.resume is None and not parent.resume_pending:
+                self.resume, self.resume_pending = parent.resume, False
+            if fieldmap.file_kind(f) == "resume" and self.resume is None and self.resume_pending:
+                return                            # come back once the tailored resume is ready
             self.touched.add(f["sid"])
             if fieldmap.file_kind(f) == "resume" and self.resume:
                 try:
@@ -257,6 +264,20 @@ class Api:
         path.write_bytes(r.content)
         return path
 
+    def job_resume(self, job_id: int, dest_dir: Path) -> Path | None:
+        """Tailored resume for this job (the API makes it if needed; can take a minute or two)."""
+        try:
+            r = self.http.get(f"/api/jobs/{job_id}/resume", timeout=400)
+        except httpx.HTTPError:
+            return None
+        if r.status_code != 200:
+            return None
+        name = re.findall(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', r.headers.get("content-disposition", ""))
+        path = dest_dir / str(job_id) / (Path(name[0]).name if name else "Resume.pdf")
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(r.content)
+        return path
+
     def next_job(self) -> dict | None:
         r = self.http.get("/api/apply/next")
         return r.json() if r.status_code == 200 else None
@@ -315,14 +336,32 @@ def run_agent(single_url: str | None = None, headless: bool = False) -> None:
         def on_new_page(page):     # links opened from a job tab (e.g. LinkedIn -> company site) inherit the job
             opener = page.opener()
             if opener in tabs:
-                tabs[page] = {"job": tabs[opener]["job"], "filler": Filler(profile, tabs[opener]["job"], resume, auto_next), "reported": set()}
+                parent = tabs[opener]["filler"]
+                child = Filler(profile, tabs[opener]["job"], None if parent.resume_pending else (parent.resume or resume), auto_next)
+                child.resume_pending = parent.resume_pending
+                if child.resume_pending:      # pick up the tailored resume when the parent tab gets it
+                    child.parent = parent
+                tabs[page] = {"job": tabs[opener]["job"], "filler": child, "reported": set()}
 
         ctx.on("page", on_new_page)
 
         def open_job(job: dict):
             blank = [p for p in ctx.pages if p.url in ("about:blank", "") and p not in tabs]
             page = blank[0] if blank else ctx.new_page()
-            tabs[page] = {"job": job, "filler": Filler(profile, job, resume, auto_next), "reported": set()}
+            if job.get("open"):                       # plain page (e.g. sign in to a job board): no filling
+                page.goto(job["open"], wait_until="domcontentloaded", timeout=60000)
+                page.bring_to_front()
+                return
+            filler = Filler(profile, job, resume, auto_next)
+            if job.get("id"):
+                filler.resume, filler.resume_pending = None, True
+
+                def fetch_resume():
+                    filler.resume = api.job_resume(job["id"], config.DATA / "tmp") or resume
+                    filler.resume_pending = False
+
+                threading.Thread(target=fetch_resume, daemon=True).start()
+            tabs[page] = {"job": job, "filler": filler, "reported": set()}
             page.goto(prepare_url(job.get("apply_url") or job["url"]), wait_until="domcontentloaded", timeout=60000)
             page.bring_to_front()
             if job.get("id"):

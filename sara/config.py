@@ -45,6 +45,13 @@ DEFAULT_SETTINGS: dict = {
     },
     # Apply agent
     "auto_next": True,                  # click Next/Continue/Review between steps (never Submit)
+    "tailor_resume": True,              # make a job-specific XYZ resume for every application
+    # AI (Claude Code CLI). "" = the CLI's default model; or "sonnet", "opus", "haiku"
+    "ai_model": "",
+    "suggested_roles": [],              # filled from the resume
+    # HR outreach
+    "gmail_address": "",                # app password lives in Windows Credential Manager, not here
+    "auto_draft_email": True,           # after you apply, find HR emails and draft a message
 }
 
 

@@ -1,8 +1,15 @@
 # Sara: job finder + autofill apply agent
 
 Sara collects job postings every day, keeps them on a kanban board, and when you press **Apply** it
-opens the application in a browser, fills in every field from your profile, uploads your resume,
-and stops at the **Submit** button. You review the form and click Submit yourself. Sara never submits.
+opens the application in a browser, fills in every field from your profile, uploads a resume tailored
+to that job, and stops at the **Submit** button. You review the form and click Submit yourself. Sara never submits.
+
+- Upload your resume once: Sara reads it, fills your profile, rewrites it in Google's XYZ format
+  ("Accomplished X as measured by Y, by doing Z") and picks the roles you fit for the daily search.
+- Every job gets a match score against your resume; the board shows best matches first.
+- Each application gets its own tailored resume (PDF), using only facts from your resume.
+- After you apply, Sara looks for a real HR email (job post + company website, never guessed) and drafts a
+  short personal email with the tailored resume attached. You read it and click Send.
 
 ## Setup (Windows, once)
 
@@ -16,6 +23,10 @@ powershell -ExecutionPolicy Bypass -File setup.ps1
 that fetches new jobs every day at 09:00 (`-Time 07:30` to change it, `-NoSchedule` to skip).
 If the laptop is off at that time, the fetch runs when it next starts. Needs Python 3.10+.
 
+Sara uses **Claude Code** (the `claude` command) for reading and tailoring resumes and writing emails.
+Install it from https://claude.com/claude-code and run `claude` once to sign in with your Claude account.
+Without it everything else still works, using your uploaded resume as-is.
+
 Then start it:
 
 ```powershell
@@ -24,8 +35,8 @@ Then start it:
 
 This opens http://127.0.0.1:5070. On first launch Sara walks you through your profile:
 
-1. About you, address and links
-2. Resume upload (PDF/DOC/DOCX), summary and a cover-letter template (`{company}`, `{title}` are filled in)
+1. Resume upload (PDF or DOCX): Sara reads it and fills the next steps for you; check them
+2. About you, address and links; a cover-letter template (`{company}`, `{title}` are filled in)
 3. Current work, notice period and pay, work authorization and sponsorship
 4. Education, experience, skills, languages
 5. Optional voluntary (EEO) answers
@@ -42,6 +53,10 @@ You can change any of it later under **Profile** and **Search & sources**.
 | **Board** | Columns New, Saved, Applying, Applied, Interview, Offer, Rejected. Drag cards between them; click a title for the description and notes. |
 | **Apply** | Opens the job in Sara's browser window and fills the form. It clicks *Next/Continue* between steps (turn off in settings) but **never Submit**. The Submit button gets a green outline. When you click it, the job moves to *Applied*. |
 | **Questions** | Fields Sara can't answer are outlined in orange and listed under **Questions**. Answer once and Sara reuses the answer on every later form. Anything you type into such a field yourself is also saved when you submit. Consent and "I agree" boxes are always left for you. |
+| **Match %** | Local score from your resume's skills and the roles you fit. Senior titles count half for early-career profiles. Filter by 40/60/75%+. |
+| **Tailored resume** | Made when you press Apply (or "Tailor now" in the job window). Shows which job keywords it covers and which you lack. Saved in `data/resumes/<job>/`. |
+| **HR email** | After a job moves to Applied, Sara searches the post and the company's site (/careers, /contact, /about) for HR addresses, ranks hr@/careers@/talent@ first, and drafts the email. Nothing is sent until you click **Send**. |
+| **Job boards** | Directory of 20 boards (LinkedIn, Naukri, Indeed, foundit, Instahyre, Wellfound, ...): what Sara does with each, whether you're signed in in Sara's browser, jobs found / applied, and your own notes. "Sign in" opens the board in Sara's browser. |
 | **Logins** | Sara's browser keeps its own logins (in `data/browser`). Sign in to LinkedIn, Naukri or Workday once in that window and you stay signed in. |
 
 ### Sources
@@ -64,6 +79,12 @@ In testing, Naukri and Indeed block headless browsers, so expect those two to sh
 - **LinkedIn**: Easy Apply jobs are opened and filled step by step. For other jobs, click *Apply* and Sara fills the company's form in the new tab.
 - **Naukri**: its *Apply* button can submit in one click, so Sara never presses it.
 - **Workday**: needs an account per company. Create or sign in yourself; Sara fills the steps after that.
+
+### Gmail setup (for sending HR emails)
+
+Google Account → Security → 2-Step Verification → **App passwords** → create one called "Sara".
+Enter your Gmail address and that 16-letter password under **Search & sources → Email**.
+The password goes into Windows Credential Manager, not into Sara's files.
 
 ## Your data
 

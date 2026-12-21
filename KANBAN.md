@@ -1,6 +1,6 @@
 # Sara: development board
 
-Last updated: 2026-12-21
+Last updated: 2026-12-21 (milestone 2)
 
 ## Done
 - [x] Repo skeleton; `data/` (profile, resume, DB, browser logins) git-ignored
@@ -15,11 +15,22 @@ Last updated: 2026-12-21
 - [x] Unknown questions go to the answer bank; consent boxes left to you
 - [x] Daily schedule via Task Scheduler (`setup.ps1`), catch-up fetch on start if >24 h old
 - [x] Tests: dedup, URL cleanup, field mapping, API flow, autofill on a local mock form
+- [x] Milestone 2: Claude Code CLI wrapper (structured JSON output, no tools)
+- [x] Resume upload → profile auto-filled, links from PDF hyperlinks, suggested roles → search keywords
+- [x] Master resume rewritten in Google XYZ format, ATS-friendly one-column PDF
+- [x] Match score per job (skills + role fit, senior penalty), board sorted and filterable by match
+- [x] Tailored resume per job (fetches full LinkedIn/page description), used by the apply agent automatically
+- [x] HR email finder (post + company site, ranked, no guessing) and AI-drafted personal email
+- [x] Gmail sending via app password in Windows Credential Manager; sends only on click
+- [x] Job boards directory: 20 boards, signed-in detection from Sara's browser, counts, personal notes
 
 ## To do / ideas
 - [ ] Try Apply on real Greenhouse, Lever, Ashby and LinkedIn Easy Apply forms; tune field rules from what turns up
 - [ ] Workday adapter (date pickers, its own dropdowns)
 - [ ] Generate a PDF cover letter for "upload cover letter" fields
+- [ ] Try the full flow on a real resume and real postings; tune the XYZ prompt and match weights
+- [ ] Follow-up reminder emails a week after sending
+- [ ] Mark replies (Gmail inbox read) to move cards to Interview
 - [ ] Optional: encrypt `data/profile` at rest (Windows DPAPI)
 - [ ] Find Greenhouse/Lever/Ashby board names automatically from company names
 - [ ] Mac/Linux schedule (cron / launchd) in setup
