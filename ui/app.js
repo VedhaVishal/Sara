@@ -10,7 +10,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const get = (o, path) => path.split('.').reduce((a, k) => (a == null ? a : a[k]), o);
 const set = (o, path, v) => { const ks = path.split('.'); const last = ks.pop(); ks.reduce((a, k) => (a[k] ??= {}), o)[last] = v; };
 
-let STATUS = {}, PROFILE = {}, SETTINGS = {}, JOBS = [];
+let STATUS = {}, PROFILE = {}, SETTINGS = {}, JOBS = [], JOBS_LOADED = false;
 // one full-width list per tab; 'applying' shows under New, 'offer' under Interview
 const TABS = [
   ['new', 'New', ['new', 'applying']], ['saved', 'Saved', ['saved']], ['applied', 'Applied', ['applied']],
@@ -305,34 +305,72 @@ function age(iso) {
   const d = (Date.now() - new Date(iso)) / 864e5;
   return d < 1 ? 'today' : d < 2 ? '1 day ago' : `${Math.floor(d)} days ago`;
 }
+const ICON_OPEN = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 4h5v5M16 4l-7 7M14 11v4a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/></svg>';
+const STATUS_LABEL = { applying: 'Applying', applied: 'Applied', interview: 'Interview', offer: 'Offer', rejected: 'Rejected', saved: 'Saved' };
+function matchBadge(m) {
+  if (!m) return '';
+  const lvl = m >= 60 ? 'hi' : m >= 40 ? 'mid' : 'lo';
+  return `<span class="match ${lvl}" title="How well this job fits your resume">${m}%</span>`;
+}
 function cardHTML(j) {
-  const applyBtn = ['new', 'saved', 'applying'].includes(j.status) ? `<button class="primary" data-apply="${j.id}">Apply</button>` : '';
-  const save = j.status === 'new' ? `<button data-move="${j.id}:saved">Save</button><button class="icon" data-move="${j.id}:skipped" title="Skip: hide this job" aria-label="Skip this job">✕</button>`
-    : `<select class="move" data-id="${j.id}" title="Move to">${MOVES.map(([v, l]) => `<option value="${v}" ${v === j.status ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
-  return `<div class="card" data-id="${j.id}">
-    <div class="who"><div class="t" data-open="${j.id}">${esc(j.title)}</div>
-    <div class="row">${j.status === 'applying' ? '<span class="chip mail">Applying</span>' : ''}${j.match_score ? `<span class="match ${j.match_score >= 60 ? 'hi' : j.match_score >= 40 ? 'mid' : 'lo'}">${j.match_score}% match</span>` : ''}${j.restricted ? `<span class="chip block" title="${esc(j.restricted)}">⚠ ${esc(j.restricted)}</span>` : ''}${j.job_type === 'internship' ? `<span class="chip intern">Internship${j.paid ? ' · ' + (j.paid === 'paid' ? 'Paid' : 'Unpaid') : ''}</span>` : ''}<span class="chip">${esc(j.source)}</span><span class="muted">${age(j.posted_at || j.first_seen)}</span>${MAIL[j.id] ? `<span class="chip mail" data-open="${j.id}">✉ ${MAIL[j.id]}</span>` : ''}</div></div>
-    <div class="c">${esc(j.company)}</div>
-    <div class="l">${esc(j.location || '')}${j.remote ? ' · Remote' : ''}${j.salary ? `<div class="sal">${esc(j.salary)}</div>` : ''}</div>
-    <div class="actions">${applyBtn}<a class="button" href="${esc(j.url)}" target="_blank" rel="noopener">Open</a>${save}</div>
-  </div>`;
+  const canApply = ['new', 'saved', 'applying'].includes(j.status);
+  const loc = [j.location, j.remote && !/remote/i.test(j.location || '') ? 'Remote' : ''].filter(Boolean).join(' · ');
+  const tags = [
+    j.status !== 'new' && STATUS_LABEL[j.status] ? `<span class="badge st-${j.status}">${STATUS_LABEL[j.status]}</span>` : '',
+    j.restricted ? `<span class="badge block" title="${esc(j.restricted)}">⚠ ${esc(j.restricted)}</span>` : '',
+    j.job_type === 'internship' ? `<span class="badge intern">Internship${j.paid ? ' · ' + (j.paid === 'paid' ? 'paid' : 'unpaid') : ''}</span>` : '',
+    j.salary ? `<span class="badge pay">${esc(j.salary)}</span>` : '',
+    MAIL[j.id] ? `<span class="badge mail" data-open="${j.id}">✉ ${esc(MAIL[j.id])}</span>` : '',
+  ].join('');
+  const side = j.status === 'applying'
+    ? `<button class="btn-sm" data-move="${j.id}:applied" title="I submitted this application">Mark applied</button><button class="btn-icon" data-move="${j.id}:skipped" title="Hide this job" aria-label="Hide this job">✕</button>`
+    : j.status === 'new'
+    ? `<button class="btn-sm" data-move="${j.id}:saved" title="Save for later">Save</button><button class="btn-icon" data-move="${j.id}:skipped" title="Hide this job" aria-label="Hide this job">✕</button>`
+    : `<select class="move" data-id="${j.id}" aria-label="Move to">${MOVES.map(([v, l]) => `<option value="${v}" ${v === j.status ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+  return `<article class="job" data-id="${j.id}">
+    <div class="job-score">${matchBadge(j.match_score) || '<span class="match none">–</span>'}</div>
+    <div class="job-main">
+      <button class="job-title" data-open="${j.id}">${esc(j.title)}</button>
+      <div class="job-sub"><span class="company">${esc(j.company)}</span>${loc ? `<span class="sep">·</span><span>${esc(loc)}</span>` : ''}<span class="sep">·</span><span>${age(j.posted_at || j.first_seen)}</span><span class="sep">·</span><span class="src">${esc(j.source)}</span></div>
+      ${tags ? `<div class="job-tags">${tags}</div>` : ''}
+    </div>
+    <div class="job-actions">
+      ${canApply ? `<button class="btn-sm primary" data-apply="${j.id}">${j.status === 'applying' ? 'Continue' : 'Apply'}</button>` : ''}
+      <a class="button btn-sm" href="${esc(j.url)}" target="_blank" rel="noopener" title="Open the posting">${ICON_OPEN}<span>Open</span></a>
+      ${side}
+    </div>
+  </article>`;
+}
+function skeleton(n = 6) {
+  return Array.from({ length: n }, () => `<div class="job skel" aria-hidden="true"><div class="job-score"><span class="bone b-score"></span></div>
+    <div class="job-main"><span class="bone b-title"></span><span class="bone b-sub"></span></div><div class="job-actions"><span class="bone b-btn"></span></div></div>`).join('');
+}
+function emptyState(filtered) {
+  const msg = filtered ? ['No jobs match these filters.', 'Clear the search or loosen the filters.', '<button class="btn-sm" id="clear-filters">Clear filters</button>']
+    : TAB === 'new' ? ['No new jobs yet.', 'Fetch now, or wait for the daily run.', '<button class="btn-sm primary" id="empty-fetch">Fetch jobs now</button>']
+    : ['Nothing here yet.', 'Jobs you move to this stage appear here.', ''];
+  return `<div class="empty"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>
+    <strong>${msg[0]}</strong><p class="muted">${msg[1]}</p>${msg[2]}</div>`;
 }
 function renderBoard() {
   const q = $('#search').value.trim().toLowerCase(), src = $('#filter-source').value;
   const min = +$('#filter-match').value || 0, kind = $('#filter-kind').value;
+  const filtered = !!(q || src || min || kind);
   const kindOk = j => !kind || (kind === 'job' ? j.job_type !== 'internship' : j.job_type === 'internship' && (kind === 'internship' || j.paid === kind));
   const jobs = JOBS.filter(j => (!src || j.source === src) && (j.match_score || 0) >= min && kindOk(j) && (!q || `${j.title} ${j.company} ${j.location}`.toLowerCase().includes(q)));
   const inTab = (t, j) => TABS.find(x => x[0] === t)[2].includes(j.status);
   $('#status-tabs').innerHTML = TABS.map(([k, label]) =>
-    `<button class="stab ${k === TAB ? 'active' : ''}" data-tab="${k}">${label}<span class="pill">${jobs.filter(j => inTab(k, j)).length}</span></button>`).join('');
+    `<button class="stab ${k === TAB ? 'active' : ''}" data-tab="${k}" ${k === TAB ? 'aria-current="page"' : ''}>${label}<span class="count">${jobs.filter(j => inTab(k, j)).length}</span></button>`).join('');
+  const total = JOBS.filter(j => j.status !== 'skipped').length;
+  $('#stats').textContent = JOBS_LOADED ? `${total} jobs tracked · last fetch ${STATUS.last_ingest ? age(STATUS.last_ingest) : 'never'}` : 'Loading…';
+  if (!JOBS_LOADED) { $('#board').innerHTML = skeleton(); return; }
   const list = jobs.filter(j => inTab(TAB, j)), n = shown[TAB] || LIMIT;
   if (TAB === 'new' || TAB === 'saved') list.sort((a, b) => (b.match_score || 0) - (a.match_score || 0));
-  $('#board').innerHTML = list.length ? `<div class="list-head"><span>Job</span><span>Company</span><span>Location</span><span></span></div>` +
-    list.slice(0, n).map(cardHTML).join('') +
-    (list.length > n ? `<button class="more ghost" data-more="${TAB}">Show ${Math.min(LIMIT, list.length - n)} more</button>` : '')
-    : `<p class="empty muted">Nothing here yet.</p>`;
-  const total = JOBS.filter(j => j.status !== 'skipped').length;
-  $('#stats').textContent = `${total} jobs · last fetch ${STATUS.last_ingest ? age(STATUS.last_ingest) : 'never'}`;
+  $('#board').innerHTML = list.length
+    ? list.slice(0, n).map(cardHTML).join('') + (list.length > n ? `<button class="more" data-more="${TAB}">Show ${Math.min(LIMIT, list.length - n)} more</button>` : '')
+    : emptyState(filtered);
+  $('#clear-filters') && ($('#clear-filters').onclick = () => { $('#search').value = ''; ['#filter-source', '#filter-match', '#filter-kind'].forEach(x => $(x).selectedIndex = 0); renderBoard(); });
+  $('#empty-fetch') && ($('#empty-fetch').onclick = () => $('#btn-ingest').click());
 }
 $('#board').addEventListener('click', async e => {
   const t = e.target.closest('[data-apply],[data-move],[data-open],[data-more]');
@@ -557,7 +595,7 @@ let LAST = '';
 async function loadJobs() {
   const fresh = await api('/api/jobs'), sig = JSON.stringify(fresh) + JSON.stringify(MAIL);
   if (sig === LAST) return;            // don't re-render (and lose scroll) when nothing changed
-  LAST = sig; JOBS = fresh;
+  LAST = sig; JOBS = fresh; JOBS_LOADED = true;
   const sources = [...new Set(JOBS.map(j => j.source))].sort(), cur = $('#filter-source').value;
   $('#filter-source').innerHTML = '<option value="">All sources</option>' + sources.map(s => `<option ${s === cur ? 'selected' : ''}>${s}</option>`).join('');
   renderBoard();
@@ -574,7 +612,7 @@ $('#btn-ingest').onclick = async () => {
 async function poll() {
   await refreshStatus();
   $('#btn-ingest').disabled = STATUS.ingest_running;
-  $('#btn-ingest').textContent = STATUS.ingest_running ? 'Fetching…' : 'Fetch jobs now';
+  $('#btn-ingest').innerHTML = STATUS.ingest_running ? '<span class="spin"></span>Fetching…' : 'Fetch jobs now';
   if (wasRunning && !STATUS.ingest_running) {
     const s = STATUS.last_summary || {}, n = Object.values(s).reduce((a, x) => a + x.new, 0);
     const errs = Object.entries(s).filter(([, x]) => x.error).map(([k]) => k);

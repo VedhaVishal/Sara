@@ -24,7 +24,7 @@
       <button data-view="runs" class="tab">Ingest log</button>
     </nav>
     <div class="top-actions">
-      <button id="btn-questions" class="ghost" hidden>Questions <span id="q-count" class="pill warn">0</span></button>
+      <button id="btn-questions" class="ghost" hidden title="Questions Sara needs you to answer"><span class="q-label">Questions</span> <span id="q-count" class="pill warn">0</span></button>
       <button id="btn-theme" class="ghost theme-toggle" title="Switch light / dark mode" aria-label="Switch light / dark mode"></button>
       <button id="btn-ingest" class="primary">Fetch jobs now</button>
     </div>
@@ -35,15 +35,25 @@
   <main>
     <!-- Board -->
     <section id="view-board" class="view">
-      <div class="toolbar">
-        <input id="search" type="search" placeholder="Search title, company, location">
-        <select id="filter-source"><option value="">All sources</option></select>
-        <select id="filter-match"><option value="0">Any match</option><option value="40">40%+ match</option><option value="60">60%+ match</option><option value="75">75%+ match</option></select>
-        <select id="filter-kind"><option value="">Jobs + internships</option><option value="job">Jobs only</option><option value="internship">All internships</option><option value="paid">Paid internships</option><option value="unpaid">Unpaid internships</option></select>
-        <span id="stats" class="muted"></span>
+      <div class="board-head">
+        <div>
+          <h2 class="board-title">Jobs</h2>
+          <p id="stats" class="muted"></p>
+        </div>
       </div>
-      <div id="status-tabs" class="status-tabs"></div>
-      <div id="board" class="list"></div>
+      <div class="toolbar" role="search">
+        <label class="search">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="9" cy="9" r="6"/><path d="m14 14 4 4"/></svg>
+          <input id="search" type="search" placeholder="Search title, company or location" aria-label="Search jobs">
+        </label>
+        <div class="filters">
+          <select id="filter-source" aria-label="Source"><option value="">All sources</option></select>
+          <select id="filter-match" aria-label="Match"><option value="0">Any match</option><option value="40">40%+ match</option><option value="60">60%+ match</option><option value="75">75%+ match</option></select>
+          <select id="filter-kind" aria-label="Type"><option value="">Jobs + internships</option><option value="job">Jobs only</option><option value="internship">All internships</option><option value="paid">Paid internships</option><option value="unpaid">Unpaid internships</option></select>
+        </div>
+      </div>
+      <nav id="status-tabs" class="status-tabs" aria-label="Application status"></nav>
+      <div id="board" class="list" aria-live="polite"></div>
     </section>
 
     <!-- Profile / onboarding wizard -->

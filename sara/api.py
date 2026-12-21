@@ -505,7 +505,15 @@ async def lifespan(_app):
 app.router.lifespan_context = lifespan
 
 
-app.mount("/", StaticFiles(directory=config.UI_DIR, html=True), name="ui")
+class _FreshStatic(StaticFiles):
+    """Browser must re-check the UI files on every load (cheap: unchanged files return 304)."""
+    async def get_response(self, path, scope):
+        resp = await super().get_response(path, scope)
+        resp.headers["Cache-Control"] = "no-cache"
+        return resp
+
+
+app.mount("/", _FreshStatic(directory=config.UI_DIR, html=True), name="ui")
 
 
 def main():
