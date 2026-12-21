@@ -53,8 +53,10 @@ DEFAULT_SETTINGS: dict = {
     "apify_items_per_country": 20,      # caps what Apify charges per run
     # Apply agent
     "linkedin_own_browser": True,       # open LinkedIn pages in your normal browser, not Sara's window
+    "linkedin_apply_mode": "own_browser",  # "own_browser": you fill LinkedIn; "claude_chrome": Claude in Chrome fills it
     "auto_next": True,                  # click Next/Continue/Review between steps (never Submit)
-    "tailor_resume": True,              # make a job-specific XYZ resume for every application
+    "tailor_resume": True,              # make a job-specific XYZ resume when the match is below the threshold
+    "tailor_threshold": 80,             # match % at or above which your main resume is good enough as it is
     # AI (Claude Code CLI). "" = the CLI's default model; or "sonnet", "opus", "haiku"
     "ai_model": "",
     "suggested_roles": [],              # filled from the resume

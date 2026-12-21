@@ -71,6 +71,11 @@ def score(job: dict, skills: list[str], roles: list[str], years: float = 0.0) ->
     return round(raw)
 
 
+def score_one(job: dict) -> int:
+    """Score one job now (e.g. after its full description was fetched)."""
+    return score(job, _skills(), _roles(), _years())
+
+
 def score_new() -> int:
     """Score jobs that have no score yet."""
     return _score_where("match_score IS NULL OR match_score = 0")

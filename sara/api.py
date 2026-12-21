@@ -243,6 +243,8 @@ def apply(job_id: int):
     if config.load_settings().get("tailor_resume", True):
         threading.Thread(target=lambda: (_safe(tailor.resume_for, job_id), _safe(tailor.cover_for, job_id)), daemon=True).start()
     target = job.get("apply_url") or job["url"]
+    if "linkedin.com" in target and config.load_settings().get("linkedin_apply_mode") == "claude_chrome":
+        return {"queued": False, "opened_in": "claude_chrome"}     # Claude in Chrome picks it up from /api/chrome/queue
     if _own_browser(target):
         import webbrowser
         webbrowser.open(target)                       # your normal browser: LinkedIn sees a person, not automation
@@ -343,6 +345,94 @@ def job_cover_pdf(job_id: int):
     if not pdf.exists():
         raise HTTPException(404, "No cover letter yet")
     return FileResponse(pdf, filename=pdf.name, content_disposition_type="inline")
+
+
+# ---------------- Claude in Chrome: everything an assistant needs to fill an application ----------------
+
+def _applicant() -> dict:
+    p = prof.load()
+    pe, a = p["personal"], p["address"]
+    return {
+        "full_name": " ".join(x for x in (pe["first_name"], pe.get("middle_name"), pe["last_name"]) if x),
+        "first_name": pe["first_name"], "last_name": pe["last_name"], "email": pe["email"],
+        "phone_country_code": pe["phone_country_code"], "phone": pe["phone"],
+        "city": a["city"], "state": a["state"], "country": a["country"], "citizenship": pe.get("nationality", ""),
+        "links": p["links"], "work": p["work"], "authorization": p["authorization"],
+        "education": p["education"][:2], "experience": [{k: e.get(k) for k in ("title", "company", "start", "end")} for e in p["experience"]],
+        "skills": p.get("skills", []), "languages": p.get("languages", []), "how_heard": p.get("how_heard") or "LinkedIn",
+    }
+
+
+@app.get("/api/chrome/queue")
+def chrome_queue():
+    """Jobs waiting for Claude in Chrome: Apply was pressed on a LinkedIn job while the mode is claude_chrome."""
+    return [{"id": j["id"], "title": j["title"], "company": j["company"], "url": j["apply_url"] or j["url"]}
+            for j in db.list_jobs(status="applying") if "linkedin.com" in (j["apply_url"] or j["url"])]
+
+
+@app.get("/api/chrome/packet/{job_id}")
+def chrome_packet(job_id: int):
+    """Applicant details, the resume and cover letter files to upload, and the job. Prepares the files if needed."""
+    if not prof.is_onboarded():
+        raise HTTPException(400, "Finish your profile first: " + ", ".join(prof.missing_fields()))
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(404)
+    resume_path = tailor.resume_for(job_id)
+    cover_text, cover_pdf = tailor.cover_for(job_id)
+    job = db.get_job(job_id)
+    return {
+        "job": {k: job[k] for k in ("id", "title", "company", "location", "url", "apply_url", "match_score", "restricted")},
+        "applicant": _applicant(),
+        "resume_path": str(resume_path) if resume_path else None,
+        "cover_letter_path": str(cover_pdf) if cover_pdf else None,
+        "cover_letter_text": cover_text,
+        "folder": str(tailor.app_folder(job)),
+        "rules": ["Never click Submit / Submit application / Send: the applicant does that.",
+                  "Never type a password, create an account or solve a CAPTCHA.",
+                  "Stop if the signed-in account is not the applicant.",
+                  "Answer questions with POST /api/form/answer; ask the applicant when it returns null."],
+    }
+
+
+@app.post("/api/form/answer")
+def form_answer(data: dict = Body(...)):
+    """Sara's answer to one form question, using the same rules as its own agent.
+
+    Body: {"job_id": 1, "label": "Do you need sponsorship?", "type": "radio", "options": ["Yes", "No"]}.
+    Returns {"answer": "No"} or {"answer": null} when Sara doesn't know (ask the applicant, then POST /api/answers).
+    """
+    from .apply import fieldmap
+    job = db.get_job(int(data.get("job_id") or 0)) or {}
+    field = {"label": str(data.get("label") or ""), "type": data.get("type") or "text",
+             "options": list(data.get("options") or []), "required": bool(data.get("required"))}
+    v = fieldmap.value_for(field, prof.load(), job)
+    if v is not None and field["options"]:
+        v = fieldmap.pick_option(v, field["options"]) or v
+    gate = v == "No" and fieldmap.is_citizenship_gate(field)
+    if gate and job.get("id"):
+        db.set_fields(job["id"], restricted="needs a citizenship you don't hold")
+    return {"answer": v, "citizenship_gate_failed": gate}
+
+
+@app.post("/api/chrome/done/{job_id}")
+def chrome_done(job_id: int, data: dict = Body(default={})):
+    """The applicant confirmed they clicked Submit: mark applied (and draft the HR email)."""
+    if not db.get_job(job_id):
+        raise HTTPException(404)
+    j = db.update_job(job_id, status="applied")
+    _after_applied(job_id)
+    return j
+
+
+@app.get("/api/jobs/{job_id}/files")
+def job_files(job_id: int):
+    """The application folder and what's in it (resume, cover letter, job post)."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(404)
+    folder = tailor.app_folder(job)
+    return {"folder": str(folder), "files": sorted(p.name for p in folder.iterdir())}
 
 
 @app.get("/api/jobs/{job_id}/tailored")

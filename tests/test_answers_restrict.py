@@ -93,3 +93,29 @@ def test_linkedin_opens_in_own_browser_and_company_form_is_filled(monkeypatch):
     assert c.post(f"/api/jobs/{jid}/company-form", json={"url": "https://www.linkedin.com/x"}).status_code == 400
     assert c.post(f"/api/jobs/{jid}/company-form", json={"url": "https://jobs.lever.co/li/1/apply"}).json()["queued"]
     assert c.get("/api/apply/next").json()["apply_url"] == "https://jobs.lever.co/li/1/apply"
+
+
+def test_chrome_form_answer_and_packet(monkeypatch, tmp_path):
+    from fastapi.testclient import TestClient
+    from sara import api
+    c = TestClient(api.app)
+    p = prof.load(); p["personal"]["nationality"] = "Indian"; prof.save(p)
+    r = c.post("/api/form/answer", json={"label": "Have you been referred by an employee?", "type": "radio", "options": ["Yes", "No"]}).json()
+    assert r["answer"] == "No"
+    r = c.post("/api/form/answer", json={"label": GATE, "type": "radio", "options": ["Yes", "No"]}).json()
+    assert r == {"answer": "No", "citizenship_gate_failed": True}
+    assert c.post("/api/form/answer", json={"label": "Favourite colour?"}).json()["answer"] is None
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    db.insert_jobs([{"title": "Controls Engineer", "company": "Packet Co", "url": "https://www.linkedin.com/jobs/view/987", "posted_at": now}], "linkedin")
+    jid = db.list_jobs(q="Packet Co")[0]["id"]
+    fake = tmp_path / "r.pdf"; fake.write_bytes(b"%PDF-1.4")
+    monkeypatch.setattr(api.prof, "is_onboarded", lambda: True)
+    monkeypatch.setattr(api.tailor, "resume_for", lambda job_id: fake)
+    monkeypatch.setattr(api.tailor, "cover_for", lambda job_id: ("Dear team", None))
+    pk = c.get(f"/api/chrome/packet/{jid}").json()
+    assert pk["resume_path"] == str(fake) and pk["cover_letter_text"] == "Dear team" and pk["applicant"]["citizenship"] == "Indian"
+    assert any("Submit" in rule for rule in pk["rules"])
+    db.update_job(jid, status="applying")
+    assert jid in [j["id"] for j in c.get("/api/chrome/queue").json()]
+    monkeypatch.setattr(api, "_after_applied", lambda job_id: None)
+    assert c.post(f"/api/chrome/done/{jid}", json={}).json()["status"] == "applied"

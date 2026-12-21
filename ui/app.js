@@ -229,7 +229,9 @@ function settingsHTML() {
     <label class="check full"><input type="checkbox" data-k="include_internships" ${s.include_internships ? 'checked' : ''}> Also find internships (paid and unpaid)</label>
     <label class="check full"><input type="checkbox" data-k="search_all_countries" ${s.search_all_countries ? 'checked' : ''}> Search every country <span class="hint">a batch a day, all ${SCRAPERS.countries_total || 'of them'} every ${SCRAPERS.cycle_days || 15} days${SCRAPERS.countries_today?.length ? ' · today: ' + esc(SCRAPERS.countries_today.join(', ')) : ''}</span></label>
     <label class="check full"><input type="checkbox" data-k="title_must_match" ${s.title_must_match ? 'checked' : ''}> Only keep jobs whose title contains one of the keywords</label>
-    <label class="check full"><input type="checkbox" data-k="linkedin_own_browser" ${s.linkedin_own_browser ? 'checked' : ''}> Open LinkedIn in my normal browser (avoids LinkedIn's "I'm not a robot" checks; Sara can't autofill LinkedIn Easy Apply then)</label>
+    <label class="check full"><input type="checkbox" data-k="linkedin_own_browser" ${s.linkedin_own_browser ? 'checked' : ''}> Open LinkedIn in my normal browser (avoids LinkedIn's "I'm not a robot" checks)</label>
+    <label class="full">LinkedIn applications are filled by <span class="hint">"Claude in Chrome" needs Claude Code with the Claude in Chrome extension, signed in to LinkedIn as you</span>
+      <select data-k="linkedin_apply_mode"><option value="own_browser" ${s.linkedin_apply_mode !== 'claude_chrome' ? 'selected' : ''}>Me, in my browser</option><option value="claude_chrome" ${s.linkedin_apply_mode === 'claude_chrome' ? 'selected' : ''}>Claude in Chrome (stops before Submit)</option></select></label>
     <label class="check full"><input type="checkbox" data-k="auto_next" ${s.auto_next ? 'checked' : ''}> While applying, click Next / Continue between steps automatically (never Submit)</label>
   </div></fieldset>
   <fieldset><legend>Sources</legend><div class="sources">${Object.entries(SOURCE_INFO).map(([k, v]) =>
@@ -238,7 +240,8 @@ function settingsHTML() {
   <fieldset><legend>AI (Claude Code CLI)</legend><div class="grid">
     <p class="muted full" style="margin:0">${STATUS.ai_available ? '✓ Claude Code found on this computer.' : '⚠ Claude Code not found: install it from claude.com/claude-code and run <code>claude</code> once to sign in. Without it Sara still applies, but can\'t read resumes, tailor them or write emails.'}</p>
     <label>Model<select data-k="ai_model">${[['', 'Claude Code default'], ['sonnet', 'Sonnet (faster)'], ['opus', 'Opus (best)'], ['haiku', 'Haiku (cheapest)']].map(([v, l]) => `<option value="${v}" ${s.ai_model === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-    <label class="check full"><input type="checkbox" data-k="tailor_resume" ${s.tailor_resume ? 'checked' : ''}> Tailor my resume (Google XYZ bullets) to every job I apply to</label>
+    <label class="check full"><input type="checkbox" data-k="tailor_resume" ${s.tailor_resume ? 'checked' : ''}> Tailor my resume (Google XYZ bullets) when a job matches less than the threshold</label>
+    <label>Use my main resume when the match is at least (%)<input data-k="tailor_threshold" type="number" min="0" max="100" value="${s.tailor_threshold ?? 80}"></label>
     <label class="check full"><input type="checkbox" data-k="auto_draft_email" ${s.auto_draft_email ? 'checked' : ''}> After I apply, look for an HR email and draft a personal message (I still press Send)</label>
     ${s.suggested_roles?.length ? `<div class="full"><span class="muted">Roles from your resume:</span><div class="kw">${s.suggested_roles.map(r => `<span class="chip">${esc(r)}</span>`).join('')}</div></div>` : ''}
   </div></fieldset>
@@ -404,7 +407,9 @@ async function applyJob(id) {
     const r = await api(`/api/jobs/${id}/apply`, { method: 'POST' });
     const j = JOBS.find(x => x.id === id); if (j) j.status = 'applying';
     renderBoard();
-    if (r.opened_in === 'own_browser') {
+    if (r.opened_in === 'claude_chrome') {
+      banner('Queued for Claude in Chrome. In Claude Code, say: "apply to my Sara jobs in Chrome". Sara is making the resume and cover letter now.');
+    } else if (r.opened_in === 'own_browser') {
       banner('Opened on LinkedIn in your normal browser. Easy Apply: fill it there (your tailored resume and cover letter are in the job window). If LinkedIn sends you to the company site, copy that page\'s link into the job window and Sara fills it.');
       openJob(id);
     } else banner('Opening the application in Sara\'s browser window. Sara fills everything and stops at Submit. Review it and click Submit yourself.');

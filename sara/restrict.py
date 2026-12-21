@@ -17,7 +17,7 @@ _GROUP = (r"(eu|e\.u\.|european union|eea|nato|u\.?s\.?|united states|american|u
           r"german|dutch|french|canadian|australian|swiss|israeli|japanese|singapore(an)?|indian|[a-z]+ian|[a-z]+ish)")
 _CITIZEN = re.compile(
     rf"(must|should|need to|required to|have to|only)\s+(be|hold|have|possess)\s+(an?\s+)?(valid\s+)?{_GROUP}(\s+or\s+{_GROUP})?(\s+member state)?\s+(citizen|citizenship|national|nationality|passport)"
-    rf"|{_GROUP}(\s+or\s+{_GROUP})?(\s+member state)?\s+(citizenship|nationality|passport)\s+(is\s+)?(required|mandatory|needed|essential|only)"
+    rf"|{_GROUP}(\s+or\s+{_GROUP})?(\s+member state)?\s+(citizenship|nationality|passport)(\s+(or|and/or|/)\s+(permanent residen(cy|ce|t)|pr|green card)( status)?)?\s+(is\s+|are\s+)?(required|mandatory|needed|essential|only)"
     rf"|(open|available)\s+(only\s+)?to\s+{_GROUP}(\s+or\s+{_GROUP})?\s+(citizens|nationals)(\s+only)?"
     rf"|\b{_GROUP}\s+(citizens|nationals)\s+only\b"
     rf"|citizenship of an?\s+{_GROUP}(\s+or\s+{_GROUP})?\s+member state", re.I)

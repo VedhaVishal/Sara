@@ -13,7 +13,30 @@ from . import profile as prof
 from . import resume
 from .sources.base import client
 
-RESUME_DIR = config.DATA / "resumes"
+RESUME_DIR = config.DATA / "resumes"            # older tailored files
+APP_DIR = config.DATA / "applications"          # one folder per application: resume, cover letter, job post
+
+
+def _safe(s: str, n: int = 60) -> str:
+    return re.sub(r"[^A-Za-z0-9]+", "_", s or "").strip("_")[:n] or "x"
+
+
+def app_folder(job: dict) -> Path:
+    """data/applications/<Company>_<Title>_<id>/"""
+    d = APP_DIR / f"{_safe(job.get('company'), 40)}_{_safe(job.get('title'), 50)}_{job['id']}"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _who() -> str:
+    p = prof.load()["personal"]
+    return _safe("_".join(x for x in (p["first_name"], p["last_name"]) if x), 60) if p["first_name"] else "Resume"
+
+
+def _write_job_note(job: dict, folder: Path, desc: str, score: int, which: str) -> None:
+    (folder / "job.txt").write_text(
+        f"{job['title']}\n{job['company']} · {job.get('location', '')}\n{job.get('url', '')}\n"
+        f"Match: {score}% · resume used: {which}\n\n{desc or ''}", encoding="utf-8")
 _locks: dict[int, threading.Lock] = {}
 _guard = threading.Lock()
 
@@ -71,10 +94,7 @@ TAILOR_SCHEMA = {
 
 
 def _file_for(job: dict) -> Path:
-    p = prof.load()["personal"]
-    who = "_".join(x for x in (p["first_name"], p["last_name"]) if x) or "Resume"
-    company = re.sub(r"[^A-Za-z0-9]+", "_", job.get("company") or "Company").strip("_")[:40]
-    return RESUME_DIR / str(job["id"]) / f"{re.sub(r'[^A-Za-z0-9_]+', '_', who)}_Resume_{company}.pdf"
+    return app_folder(job) / f"{_who()}_Resume_{_safe(job.get('company'), 40)}.pdf"
 
 
 def tailor(job_id: int, force: bool = False) -> Path:
@@ -112,16 +132,38 @@ Return the tailored resume plus which job keywords it now covers and which impor
 
 
 def resume_for(job_id: int) -> Path | None:
-    """Best resume to upload for this job: tailored → XYZ master → original upload."""
+    """Resume to upload for this job, saved in its application folder.
+
+    Match >= threshold (default 80%): the main XYZ resume as it is. Below it: a resume tailored to this company.
+    """
+    import shutil
+    from . import match
     settings = config.load_settings()
-    if settings.get("tailor_resume", True) and ai.available() and resume.load_master():
+    job = db.get_job(job_id)
+    if not job:
+        return None
+    desc = job_description(job)                          # full posting, so the score isn't title-only
+    score = match.score_one({**job, "description": desc})
+    db.set_fields(job_id, match_score=score)
+    folder = app_folder(job)
+    if job.get("tailored_resume") and Path(job["tailored_resume"]).exists():
+        _write_job_note(job, folder, desc, score, "tailored")
+        return Path(job["tailored_resume"])
+    threshold = int(settings.get("tailor_threshold", 80))
+    if score < threshold and settings.get("tailor_resume", True) and ai.available() and resume.load_master():
         try:
-            return tailor(job_id)
+            path = tailor(job_id)
+            _write_job_note(job, folder, desc, score, f"tailored (match {score}% < {threshold}%)")
+            return path
         except Exception:
             pass
-    if resume.XYZ_PDF.exists():
-        return resume.XYZ_PDF
-    return prof.resume_path()
+    base = resume.XYZ_PDF if resume.XYZ_PDF.exists() else prof.resume_path()
+    if not base:
+        return None
+    dest = folder / f"{_who()}_Resume{base.suffix}"
+    shutil.copyfile(base, dest)
+    _write_job_note(job, folder, desc, score, f"main resume (match {score}% >= {threshold}%)" if score >= threshold else "main resume")
+    return dest
 
 
 def tailored_info(job_id: int) -> dict | None:
@@ -156,11 +198,8 @@ COVER_SCHEMA = {"type": "object", "properties": {"letter": {"type": "string"}}, 
 
 
 def _cover_paths(job: dict) -> tuple[Path, Path]:
-    p = prof.load()["personal"]
-    who = re.sub(r"[^A-Za-z0-9_]+", "_", "_".join(x for x in (p["first_name"], p["last_name"]) if x) or "Cover")
-    company = re.sub(r"[^A-Za-z0-9]+", "_", job.get("company") or "Company").strip("_")[:40]
-    folder = RESUME_DIR / str(job["id"])
-    return folder / "cover_letter.txt", folder / f"{who}_Cover_Letter_{company}.pdf"
+    folder = app_folder(job)
+    return folder / "cover_letter.txt", folder / f"{_who()}_Cover_Letter_{_safe(job.get('company'), 40)}.pdf"
 
 
 def cover_letter(job_id: int, force: bool = False) -> tuple[str, Path]:

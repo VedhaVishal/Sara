@@ -95,6 +95,22 @@ In testing, Naukri and Indeed block headless browsers, so expect those two to sh
 - **Naukri**: its *Apply* button can submit in one click, so Sara never presses it.
 - **Workday**: needs an account per company. Create or sign in yourself; Sara fills the steps after that.
 
+### Apply on LinkedIn with Claude in Chrome
+
+LinkedIn blocks automated browsers, so Sara can hand LinkedIn applications to **Claude in Chrome**
+(the Claude browser extension, driving your own signed-in Chrome):
+
+1. Install the Claude in Chrome extension and sign in to LinkedIn **as yourself** in that Chrome.
+2. In Sara: **Search & sources → LinkedIn applications are filled by → Claude in Chrome**.
+3. Press **Apply** on LinkedIn jobs. Sara queues them and writes each resume and cover letter.
+4. Open Claude Code in this folder and say **"apply to my Sara jobs in Chrome"**. The bundled skill
+   (`.claude/skills/sara-apply-chrome`) fills each application and stops before Submit. It refuses to
+   fill if Chrome is signed in to a different person's account.
+
+Every application gets a folder in `data/applications/<Company>_<Title>_<id>/` with the resume,
+cover letter and job post. If the job matches your resume **80% or more** (change it under
+Search & sources), your main XYZ resume is used as it is; below that Sara tailors one for the company.
+
 ### Optional: Firecrawl and Apify
 
 Both are paid hosted scrapers; Sara works without them. With a key saved under

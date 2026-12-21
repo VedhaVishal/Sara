@@ -42,6 +42,8 @@ def clean(text: str) -> str:
     for rx, rep in _SWAPS:
         t = re.sub(rx, rep, t, flags=re.I)
     t = re.sub(r",\s*,", ",", t)
+    if t.count('"') % 2:                                          # stray closing quote left by the model
+        t = re.sub(r'(?<=[.!?])"\s*$', "", t)
     t = re.sub(r"[ \t]{2,}", " ", t)
     t = re.sub(r"(^|[.!?]\s+)([a-z])", lambda m: m.group(1) + m.group(2).upper(), t)  # re-capitalise after removals
     return t.replace("!", ".") if t.count("!") and not re.search(r"https?://\S*!", t) else t
