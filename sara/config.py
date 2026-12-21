@@ -52,6 +52,7 @@ DEFAULT_SETTINGS: dict = {
     "firecrawl_pages_per_day": 6,       # each page costs Firecrawl credits
     "apify_items_per_country": 20,      # caps what Apify charges per run
     # Apply agent
+    "linkedin_own_browser": True,       # open LinkedIn pages in your normal browser, not Sara's window
     "auto_next": True,                  # click Next/Continue/Review between steps (never Submit)
     "tailor_resume": True,              # make a job-specific XYZ resume for every application
     # AI (Claude Code CLI). "" = the CLI's default model; or "sonnet", "opus", "haiku"

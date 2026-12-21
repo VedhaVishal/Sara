@@ -238,10 +238,37 @@ def apply(job_id: int):
         raise HTTPException(400, "Finish your profile first: " + ", ".join(prof.missing_fields()))
     if not db.get_job(job_id):
         raise HTTPException(404)
-    _apply_queue.append(job_id)
+    job = db.get_job(job_id)
     db.update_job(job_id, status="applying")
     if config.load_settings().get("tailor_resume", True):
         threading.Thread(target=lambda: (_safe(tailor.resume_for, job_id), _safe(tailor.cover_for, job_id)), daemon=True).start()
+    target = job.get("apply_url") or job["url"]
+    if _own_browser(target):
+        import webbrowser
+        webbrowser.open(target)                       # your normal browser: LinkedIn sees a person, not automation
+        return {"queued": False, "opened_in": "own_browser"}
+    _apply_queue.append(job_id)
+    _ensure_agent()
+    return {"queued": True}
+
+
+def _own_browser(url: str) -> bool:
+    return "linkedin.com" in (url or "") and config.load_settings().get("linkedin_own_browser", True)
+
+
+@app.post("/api/jobs/{job_id}/company-form")
+def company_form(job_id: int, data: dict = Body(...)):
+    """Fill the company's own application page (e.g. the one LinkedIn's Apply button led to) in Sara's window."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(404)
+    url = str(data.get("url") or "").strip()
+    if not url.startswith("https://"):
+        raise HTTPException(400, "Paste the full https:// link of the company's application page")
+    if "linkedin.com" in url:
+        raise HTTPException(400, "That's a LinkedIn link. Paste the company's own application page instead.")
+    _apply_queue.append({**job, "apply_url": url})
+    db.update_job(job_id, status="applying")
     _ensure_agent()
     return {"queued": True}
 
@@ -416,6 +443,10 @@ def browser_open(data: dict = Body(...)):
     url = data.get("url", "")
     if not url.startswith("https://"):
         raise HTTPException(400, "https URL required")
+    if _own_browser(url):
+        import webbrowser
+        webbrowser.open(url)
+        return {"opened": True, "opened_in": "own_browser"}
     _apply_queue.append({"open": url})
     _ensure_agent()
     return {"opened": True}

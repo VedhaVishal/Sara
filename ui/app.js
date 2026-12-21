@@ -226,6 +226,7 @@ function settingsHTML() {
     <label class="check full"><input type="checkbox" data-k="include_internships" ${s.include_internships ? 'checked' : ''}> Also find internships (paid and unpaid)</label>
     <label class="check full"><input type="checkbox" data-k="search_all_countries" ${s.search_all_countries ? 'checked' : ''}> Search every country <span class="hint">a batch a day, all ${SCRAPERS.countries_total || 'of them'} every ${SCRAPERS.cycle_days || 15} days${SCRAPERS.countries_today?.length ? ' · today: ' + esc(SCRAPERS.countries_today.join(', ')) : ''}</span></label>
     <label class="check full"><input type="checkbox" data-k="title_must_match" ${s.title_must_match ? 'checked' : ''}> Only keep jobs whose title contains one of the keywords</label>
+    <label class="check full"><input type="checkbox" data-k="linkedin_own_browser" ${s.linkedin_own_browser ? 'checked' : ''}> Open LinkedIn in my normal browser (avoids LinkedIn's "I'm not a robot" checks; Sara can't autofill LinkedIn Easy Apply then)</label>
     <label class="check full"><input type="checkbox" data-k="auto_next" ${s.auto_next ? 'checked' : ''}> While applying, click Next / Continue between steps automatically (never Submit)</label>
   </div></fieldset>
   <fieldset><legend>Sources</legend><div class="sources">${Object.entries(SOURCE_INFO).map(([k, v]) =>
@@ -360,10 +361,13 @@ async function moveJob(id, status) {
 async function applyJob(id) {
   if (!STATUS.onboarded) { banner('Finish your profile first (missing: ' + STATUS.missing.join(', ') + ').', true); show('profile'); return; }
   try {
-    await api(`/api/jobs/${id}/apply`, { method: 'POST' });
+    const r = await api(`/api/jobs/${id}/apply`, { method: 'POST' });
     const j = JOBS.find(x => x.id === id); if (j) j.status = 'applying';
     renderBoard();
-    banner('Opening the application in Sara\'s browser window. Sara fills everything and stops at Submit — review and click Submit yourself.');
+    if (r.opened_in === 'own_browser') {
+      banner('Opened on LinkedIn in your normal browser. Easy Apply: fill it there (your tailored resume and cover letter are in the job window). If LinkedIn sends you to the company site, copy that page\'s link into the job window and Sara fills it.');
+      openJob(id);
+    } else banner('Opening the application in Sara\'s browser window. Sara fills everything and stops at Submit. Review it and click Submit yourself.');
   } catch (e) { banner(e.message, true); }
 }
 
@@ -381,7 +385,7 @@ async function openJob(id) {
   $('#jd-status').innerHTML = STATUS.statuses.map(s => `<option ${s === j.status ? 'selected' : ''}>${s}</option>`).join('');
   $('#jd-open').href = j.url;
   $('#job-dialog').showModal();
-  renderTailored(j); renderCover(j); renderOutreach(j);
+  renderCompanyForm(j); renderTailored(j); renderCover(j); renderOutreach(j);
 }
 $('#jd-status').onchange = () => moveJob(CURRENT.id, $('#jd-status').value);
 $('#jd-notes').onchange = () => api(`/api/jobs/${CURRENT.id}`, { method: 'PATCH', body: JSON.stringify({ notes: $('#jd-notes').value }) });
@@ -406,6 +410,17 @@ $('#jd-tailor').onclick = async () => {
   catch (e) { banner(e.message, true); b.textContent = 'Tailor now'; }
   b.disabled = false;
 };
+function renderCompanyForm(j) {
+  const box = $('#jd-company');
+  box.hidden = !/linkedin\.com/.test(j.apply_url || j.url) || !SETTINGS.linkedin_own_browser;
+  $('#jd-company-go').onclick = async () => {
+    try {
+      await api(`/api/jobs/${j.id}/company-form`, { method: 'POST', body: JSON.stringify({ url: $('#jd-company-url').value }) });
+      banner('Filling the company form in Sara\'s browser window. Review it and click Submit yourself.');
+      $('#jd-company-url').value = '';
+    } catch (e) { banner(e.message, true); }
+  };
+}
 async function renderCover(j) {
   const c = await api(`/api/jobs/${j.id}/cover-letter?peek=1`), body = $('#jd-cover-body');
   $('#jd-cover-state').textContent = c.text ? 'written for this job' : '';
@@ -483,8 +498,8 @@ async function renderBoards() {
     $$('[data-f]', tr).forEach(inp => inp.onchange = () => api(`/api/boards/${tr.dataset.key}`, { method: 'PUT',
       body: JSON.stringify({ [inp.dataset.f]: inp.type === 'checkbox' ? inp.checked : inp.value }) }));
     const b = $('[data-login]', tr);
-    if (b) b.onclick = async () => { await api('/api/browser/open', { method: 'POST', body: JSON.stringify({ url: b.dataset.login }) });
-      banner('Opened in Sara\'s browser window. Sign in there, then come back and refresh this page.'); };
+    if (b) b.onclick = async () => { const r = await api('/api/browser/open', { method: 'POST', body: JSON.stringify({ url: b.dataset.login }) });
+      banner(r.opened_in === 'own_browser' ? 'Opened in your normal browser.' : 'Opened in Sara\'s browser window. Sign in there, then come back and refresh this page.'); };
   });
 }
 

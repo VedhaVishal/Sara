@@ -71,3 +71,25 @@ def test_humanize_removes_ai_tells():
     assert "—" not in t and "–" not in t and "leverag" not in t.lower() and "!" not in t
     assert "2021-2025" in t and t.startswith("I'm applying for")
     assert humanize.clean_all({"email": "a—b@x.io", "bullets": ["Built X — fast"]}) == {"email": "a—b@x.io", "bullets": ["Built X, fast"]}
+
+
+def test_linkedin_opens_in_own_browser_and_company_form_is_filled(monkeypatch):
+    import webbrowser
+    from fastapi.testclient import TestClient
+    from sara import api
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url))
+    monkeypatch.setattr(api, "_ensure_agent", lambda: None)
+    monkeypatch.setattr(api.prof, "is_onboarded", lambda: True)
+    monkeypatch.setattr(api.tailor, "resume_for", lambda job_id: None)
+    monkeypatch.setattr(api.tailor, "cover_for", lambda job_id: ("", None))
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    db.insert_jobs([{"title": "Robotics Engineer", "company": "Li Co", "url": "https://www.linkedin.com/jobs/view/123", "posted_at": now}], "linkedin")
+    jid = db.list_jobs(q="Li Co")[0]["id"]
+    c = TestClient(api.app)
+    api._apply_queue.clear()
+    r = c.post(f"/api/jobs/{jid}/apply"); assert r.json().get("opened_in") == "own_browser", r.text
+    assert opened == ["https://www.linkedin.com/jobs/view/123"] and not api._apply_queue
+    assert c.post(f"/api/jobs/{jid}/company-form", json={"url": "https://www.linkedin.com/x"}).status_code == 400
+    assert c.post(f"/api/jobs/{jid}/company-form", json={"url": "https://jobs.lever.co/li/1/apply"}).json()["queued"]
+    assert c.get("/api/apply/next").json()["apply_url"] == "https://jobs.lever.co/li/1/apply"
