@@ -189,7 +189,7 @@ def to_html(r: dict) -> str:
         return f"<h2>{title}</h2>{body}" if body.strip() else ""
 
     def dates(x):
-        return " – ".join(_e(d) for d in (x.get("start"), x.get("end")) if d)
+        return " - ".join(_e(d) for d in (x.get("start"), x.get("end")) if d)
 
     exp = "".join(
         f'<div class="item"><div class="row"><div><b>{_e(e["title"])}</b>, {_e(e["company"])}'
@@ -235,15 +235,26 @@ p {{ margin: 2px 0; }}
 
 
 def render_pdf(r: dict, out: Path) -> Path:
+    return html_to_pdf(to_html(r), out, title=f"{r.get('name', '')} Resume".strip(), author=r.get("name", ""))
+
+
+def html_to_pdf(html_text: str, out: Path, title: str = "", author: str = "") -> Path:
+    """Print HTML to an A4 PDF, then replace the browser's metadata with the person's own."""
     from playwright.sync_api import sync_playwright
+    from pypdf import PdfReader, PdfWriter
 
     out.parent.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
         b = pw.chromium.launch(headless=True)
         page = b.new_page()
-        page.set_content(to_html(r), wait_until="load")
+        page.set_content(html_text, wait_until="load")
         page.pdf(path=str(out), format="A4", print_background=True, prefer_css_page_size=True)
         b.close()
+    w = PdfWriter(clone_from=PdfReader(str(out)))
+    w.metadata = None
+    w.add_metadata({"/Title": title, "/Author": author, "/Creator": author, "/Producer": ""})
+    with open(out, "wb") as fh:
+        w.write(fh)
     return out
 
 

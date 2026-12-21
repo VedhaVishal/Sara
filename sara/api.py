@@ -60,7 +60,11 @@ def get_profile():
 
 @app.put("/api/profile")
 def put_profile(data: dict = Body(...)):
-    return prof.save(data)
+    before = prof.load()["personal"].get("nationality")
+    saved = prof.save(data)
+    if saved["personal"].get("nationality") != before:     # citizenship changed: re-judge which jobs are open to you
+        threading.Thread(target=db.recheck_restrictions, daemon=True).start()
+    return saved
 
 
 @app.post("/api/profile/resume")
@@ -237,7 +241,7 @@ def apply(job_id: int):
     _apply_queue.append(job_id)
     db.update_job(job_id, status="applying")
     if config.load_settings().get("tailor_resume", True):
-        threading.Thread(target=lambda: _safe(tailor.resume_for, job_id), daemon=True).start()
+        threading.Thread(target=lambda: (_safe(tailor.resume_for, job_id), _safe(tailor.cover_for, job_id)), daemon=True).start()
     _ensure_agent()
     return {"queued": True}
 
@@ -267,6 +271,51 @@ def retailor(job_id: int):
     except (ValueError, ai.AIError) as e:
         raise HTTPException(400, str(e))
     return {"file": path.name, **(tailor.tailored_info(job_id) or {})}
+
+
+@app.get("/api/jobs/{job_id}/cover-letter")
+def job_cover(job_id: int, force: bool = False, peek: bool = False):
+    """Cover letter text for this job (written by Claude on first request; takes ~20 s). peek: only if it exists."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(404)
+    if peek:
+        txt, pdf = tailor._cover_paths(job)
+        return {"text": txt.read_text(encoding="utf-8") if txt.exists() else "", "pdf": pdf.name if pdf.exists() else None}
+    if force:
+        try:
+            text, pdf = tailor.cover_letter(job_id, force=True)
+        except (ValueError, ai.AIError) as e:
+            raise HTTPException(400, str(e))
+    else:
+        text, pdf = tailor.cover_for(job_id)
+    return {"text": text, "pdf": pdf.name if pdf else None}
+
+
+@app.put("/api/jobs/{job_id}/cover-letter")
+def edit_cover(job_id: int, data: dict = Body(...)):
+    """Save your own edits to the letter (the PDF is re-made from them)."""
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(404)
+    txt, pdf = tailor._cover_paths(job)
+    text = str(data.get("text") or "").strip()
+    txt.parent.mkdir(parents=True, exist_ok=True)
+    txt.write_text(text, encoding="utf-8")
+    base = resume.load_master() or {}
+    resume.html_to_pdf(tailor._cover_html(text, base, job), pdf, title=f"{base.get('name', '')} Cover Letter", author=base.get("name", ""))
+    return {"text": text, "pdf": pdf.name}
+
+
+@app.get("/api/jobs/{job_id}/cover-letter.pdf")
+def job_cover_pdf(job_id: int):
+    job = db.get_job(job_id)
+    if not job:
+        raise HTTPException(404)
+    _, pdf = tailor._cover_paths(job)
+    if not pdf.exists():
+        raise HTTPException(404, "No cover letter yet")
+    return FileResponse(pdf, filename=pdf.name, content_disposition_type="inline")
 
 
 @app.get("/api/jobs/{job_id}/tailored")
@@ -396,6 +445,9 @@ def apply_event(job_id: int, data: dict = Body(...)):
         j = db.update_job(job_id, status="applied")
         _after_applied(job_id)
         return j
+    if ev == "restricted":                              # the form itself asked for a citizenship you don't hold
+        db.set_fields(job_id, restricted=str(data.get("reason") or "needs a citizenship you don't hold")[:120])
+        return db.get_job(job_id)
     if ev == "opened":
         j = db.get_job(job_id)
         if j and j["status"] in ("new", "saved"):

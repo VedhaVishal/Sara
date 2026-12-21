@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS outreach (
 );
 """
 _NEW_JOB_COLUMNS = {"match_score": "INTEGER DEFAULT 0", "tailored_resume": "TEXT DEFAULT ''", "tailored_at": "TEXT",
-                    "job_type": "TEXT DEFAULT 'job'", "paid": "TEXT DEFAULT ''"}
+                    "job_type": "TEXT DEFAULT 'job'", "paid": "TEXT DEFAULT ''", "restricted": "TEXT DEFAULT ''"}
 
 
 def _migrate(conn) -> None:
@@ -109,6 +109,8 @@ def _migrate(conn) -> None:
     for name, decl in _NEW_JOB_COLUMNS.items():
         if name not in cols:
             conn.execute(f"ALTER TABLE jobs ADD COLUMN {name} {decl}")
+    if "restricted" not in cols:
+        _recheck(conn)
     if "job_type" not in cols:                    # first run with internships: label the jobs already stored
         for r in conn.execute("SELECT id, title, salary, description FROM jobs").fetchall():
             conn.execute("UPDATE jobs SET job_type = ?, paid = ? WHERE id = ?", (*classify(dict(r)), r["id"]))
@@ -130,8 +132,25 @@ def connect():
         conn.close()
 
 
+def _recheck(conn) -> int:
+    """Mark every stored job that needs a citizenship/clearance the person doesn't have."""
+    from .restrict import for_profile
+    n = 0
+    for r in conn.execute("SELECT id, title, description FROM jobs").fetchall():
+        why = for_profile(f"{r['title']}\n{r['description'] or ''}")
+        conn.execute("UPDATE jobs SET restricted = ? WHERE id = ?", (why, r["id"]))
+        n += bool(why)
+    return n
+
+
+def recheck_restrictions() -> int:
+    with connect() as conn:
+        return _recheck(conn)
+
+
 def insert_jobs(jobs: list[dict], source: str) -> int:
     """Insert new jobs; silently ignore any duplicate. Returns number inserted."""
+    from .restrict import for_profile
     inserted = 0
     with connect() as conn:
         for j in jobs:
@@ -141,8 +160,8 @@ def insert_jobs(jobs: list[dict], source: str) -> int:
             cur = conn.execute(
                 """INSERT OR IGNORE INTO jobs
                    (url_key, dedup_key, source, external_id, title, company, location, remote,
-                    url, apply_url, description, salary, posted_at, first_seen, job_type, paid)
-                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                    url, apply_url, description, salary, posted_at, first_seen, job_type, paid, restricted)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     normalize_url(j.get("apply_url") or j["url"]),
                     dedup_key(company, j["title"], j.get("location", "")),
@@ -159,6 +178,7 @@ def insert_jobs(jobs: list[dict], source: str) -> int:
                     j.get("posted_at") or "",
                     now(),
                     *classify(j),
+                    for_profile(f"{j['title']}\n{j.get('description') or ''}"),
                 ),
             )
             inserted += cur.rowcount
@@ -174,8 +194,10 @@ FRESH_STATUSES = ("new", "saved")      # older postings drop off these columns; 
 def list_jobs(status: str | None = None, q: str | None = None, source: str | None = None,
               kind: str | None = None, include_stale: bool = False) -> list[dict]:
     sql = ("SELECT id, source, title, company, location, remote, url, apply_url, salary, posted_at, first_seen, "
-           "status, notes, applied_at, match_score, tailored_at, job_type, paid FROM jobs WHERE 1=1")
+           "status, notes, applied_at, match_score, tailored_at, job_type, paid, restricted FROM jobs WHERE 1=1")
     args: list = []
+    if not include_stale and config.load_settings().get("hide_restricted", True):
+        sql += " AND (status NOT IN ('new','saved') OR COALESCE(restricted,'') = '')"
     if not include_stale:
         cutoff = (datetime.now(timezone.utc) - timedelta(days=MAX_AGE_DAYS)).isoformat(timespec="seconds")
         sql += " AND (status NOT IN ('new','saved') OR COALESCE(NULLIF(posted_at,''), first_seen) >= ?)"
@@ -247,7 +269,7 @@ def counts() -> dict:
 
 def set_fields(job_id: int, **fields) -> None:
     """Sara's own enrichment of a job (description, match score, tailored resume). Never title/company/url."""
-    allowed = {"description", "match_score", "tailored_resume", "tailored_at"}
+    allowed = {"description", "match_score", "tailored_resume", "tailored_at", "restricted"}
     fields = {k: v for k, v in fields.items() if k in allowed}
     if not fields:
         return

@@ -28,6 +28,11 @@ Last updated: 2026-12-21 (milestone 2)
 - [x] Every-country search: rotating daily batch (195 countries / 15 days), Indeed country sites
 - [x] Optional Firecrawl (search pages + JS job descriptions) and Apify (LinkedIn + Indeed actors), keys in Credential Manager
 - [x] Dark mode with one toggle, no flash on load
+- [x] Milestone 4: citizenship in profile; referral = No; how-heard = LinkedIn; EU/NATO/US citizenship questions answered from profile
+- [x] Citizenship/clearance-required jobs hidden (ingest, description fetch, and live from the form)
+- [x] Per-job cover letter (text + PDF), editable; filled into cover-letter boxes and uploads
+- [x] Humanized output (no em dashes or stock AI phrases); PDF metadata set to the person
+- [x] UI redesign: Inter font, 16px base, consistent 40px controls, aligned card actions
 
 ## To do / ideas
 - [ ] Try Apply on real Greenhouse, Lever, Ashby and LinkedIn Easy Apply forms; tune field rules from what turns up
@@ -35,6 +40,7 @@ Last updated: 2026-12-21 (milestone 2)
 - [ ] Generate a PDF cover letter for "upload cover letter" fields
 - [ ] Try the full flow on a real resume and real postings; tune the XYZ prompt and match weights
 - [ ] Follow-up reminder emails a week after sending
+- [ ] LinkedIn jobs have no description at fetch time, so citizenship rules there are only caught when the job is opened or applied to
 - [ ] Try Firecrawl and Apify with real keys; confirm actor field names on a real run
 - [ ] LinkedIn rate-limits after ~4 countries: countries cut short today aren't retried until their next turn
 - [ ] Mark replies (Gmail inbox read) to move cards to Interview

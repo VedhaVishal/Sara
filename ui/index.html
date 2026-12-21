@@ -7,6 +7,10 @@
   <script>/* set the theme before first paint so dark mode never flashes white */
     (function () { var t = localStorage.getItem('sara-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
       document.documentElement.dataset.theme = t; })();</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
@@ -90,6 +94,10 @@
         <div class="panel-head"><strong>Tailored resume</strong><span id="jd-resume-state" class="muted"></span></div>
         <div id="jd-resume-body" class="muted"></div>
         <div class="row-btns"><a id="jd-resume-view" class="button" target="_blank" hidden>View PDF</a><button type="button" id="jd-tailor">Tailor now</button></div>
+      </section>
+      <section class="panel" id="jd-cover">
+        <div class="panel-head"><strong>Cover letter</strong><span id="jd-cover-state" class="muted"></span></div>
+        <div id="jd-cover-body"></div>
       </section>
       <section class="panel" id="jd-outreach">
         <div class="panel-head"><strong>Email the hiring team</strong><span id="jd-out-state" class="muted"></span></div>

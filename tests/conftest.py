@@ -15,7 +15,7 @@ from sara import profile as prof  # noqa: E402
 @pytest.fixture
 def fake_profile():
     p = prof.load()
-    p["personal"].update(first_name="Test", last_name="User", email="test.user@example.com", phone="9876543210")
+    p["personal"].update(first_name="Test", last_name="User", email="test.user@example.com", phone="9876543210", nationality="Indian")
     p["address"].update(city="Bengaluru", state="Karnataka", country="India")
     p["links"]["linkedin"] = "https://linkedin.com/in/test-user"
     p["work"].update(total_experience_years="0", expected_ctc="600000")

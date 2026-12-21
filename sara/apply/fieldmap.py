@@ -59,6 +59,12 @@ RULES: list[tuple[str, callable]] = [
     (r"(require|need).{0,30}sponsor|sponsorship|visa status|h ?1 ?b", lambda p, j: p["authorization"]["needs_sponsorship"]),
     (r"(legally )?(authori[sz]ed|eligible|permitted|right) to work|work (permit|authori[sz]ation)", lambda p, j: _yes_if_authorized(p, j)),
     (r"relocat", lambda p, j: p["authorization"]["willing_to_relocate"]),
+    # "Were you referred by an employee?" -> the referrer's name if the profile has one, else No
+    (r"referred by|referral|refer(red)? you|employee (referral|refer)|know (anyone|someone) (who works|at|in)|do you know (any|an) employee",
+     lambda p, j: p["personal"].get("referred_by") or "No"),
+    # "Do you hold EU/NATO/US citizenship?" -> Yes/No from the citizenships in the profile
+    (r"(hold|have|possess|are you an?).{0,40}(citizen|nationality)|citizenship of an?|(eu|nato|us|u s|uk|eea) (citizen|national)",
+     lambda p, j: citizenship_answer(p, j)),
     (r"remote|work from home|hybrid", lambda p, j: p["authorization"]["open_to_remote"]),
     (r"\b(first|given|fore) ?name\b|\bfname\b", lambda p, j: p["personal"]["first_name"]),
     (r"\b(last|family|sur) ?name\b|\blname\b|\bsurname\b", lambda p, j: p["personal"]["last_name"]),
@@ -75,7 +81,7 @@ RULES: list[tuple[str, callable]] = [
     (r"portfolio|personal (web)?site|\bwebsite\b|blog|other (link|url)|\burl\b", lambda p, j: p["links"]["portfolio"] or p["links"]["github"]),
     (r"date of birth|\bdob\b|birth ?date", lambda p, j: p["personal"]["date_of_birth"]),
     (r"pronoun", lambda p, j: p["personal"]["pronouns"]),
-    (r"nationality|citizenship", lambda p, j: p["personal"]["nationality"]),
+    (r"nationality|citizenship", lambda p, j: p["personal"]["nationality"] or None),
     (r"address line ?2|\baddress 2\b|apartment|suite", lambda p, j: p["address"]["line2"]),
     (r"street|address line ?1|\baddress 1\b|^address$|mailing address|home address", lambda p, j: p["address"]["line1"]),
     (r"\b(zip|postal|pin) ?(code)?\b|pincode", lambda p, j: p["address"]["postal_code"]),
@@ -100,7 +106,7 @@ RULES: list[tuple[str, callable]] = [
     (r"discipline|major|field of study|speciali[sz]ation|branch", lambda p, j: _latest(p["education"]).get("field", "")),
     (r"graduation (year|date)|year of (passing|graduation)|passing year", lambda p, j: _latest(p["education"]).get("end", "")),
     (r"\bgpa\b|cgpa|grade|percentage|marks", lambda p, j: _latest(p["education"]).get("gpa", "")),
-    (r"how did you (hear|find|learn)|source|referr(al|ed) (source|by)", lambda p, j: p.get("how_heard", "")),
+    (r"how did you (hear|find|learn|come across)|where did you (hear|find|see)|\bsource\b", lambda p, j: p.get("how_heard") or "LinkedIn"),
     (r"languages? (you )?(speak|known)|^languages?$", lambda p, j: ", ".join(p.get("languages", []))),
     (r"\bskills?\b|technologies|tech stack", lambda p, j: ", ".join(p.get("skills", []))),
     (r"cover ?letter|why (do you want|are you interested|this (role|company))|motivation|additional information|message to (the )?hiring", lambda p, j: cover_letter(p, j)),
@@ -121,7 +127,71 @@ def _yes_if_authorized(p: dict, job: dict) -> str:
     return "No"
 
 
+EU = {"austria", "belgium", "bulgaria", "croatia", "cyprus", "czechia", "czech republic", "denmark", "estonia", "finland",
+      "france", "germany", "greece", "hungary", "ireland", "italy", "latvia", "lithuania", "luxembourg", "malta",
+      "netherlands", "poland", "portugal", "romania", "slovakia", "slovenia", "spain", "sweden"}
+EEA = EU | {"iceland", "liechtenstein", "norway"}
+NATO = (EU - {"austria", "cyprus", "ireland", "malta"}) | {"albania", "canada", "iceland", "montenegro", "north macedonia",
+                                                          "norway", "turkey", "turkiye", "united kingdom", "united states"}
+DEMONYMS = {"indian": "india", "american": "united states", "usa": "united states", "us": "united states",
+            "uk": "united kingdom", "british": "united kingdom", "german": "germany", "dutch": "netherlands",
+            "french": "france", "canadian": "canada", "irish": "ireland", "italian": "italy", "spanish": "spain",
+            "polish": "poland", "swedish": "sweden", "norwegian": "norway", "turkish": "turkey", "australian": "australia"}
+
+
+CITIZEN_Q = re.compile(r"(hold|have|possess|are you an?).{0,40}(citizen|nationality)|citizenship of an?|(eu|nato|us|u s|uk|eea) (citizen|national)")
+COVER_Q = re.compile(r"cover ?letter|why (do you want|are you interested|this (role|company))|motivation|message to (the )?hiring")
+
+
+def is_citizenship_gate(field: dict) -> bool:
+    """A citizenship question that is a hard requirement ('candidates must hold ...')."""
+    d = describe(field)
+    return bool(CITIZEN_Q.search(d)) and bool(re.search(r"\bmust\b|required|only|nature of the work|eligib", d))
+
+
+def is_cover_text(field: dict) -> bool:
+    return field.get("type") in ("textarea", "text") and bool(COVER_Q.search(describe(field)))
+
+
+def citizenships(p: dict) -> set[str]:
+    raw = p["personal"].get("nationality") or ""
+    out = set()
+    for part in re.split(r"[,/;&]| and ", raw.lower()):
+        part = part.strip()
+        if part:
+            out.add(DEMONYMS.get(part, part))
+    return out
+
+
+def citizenship_answer(p: dict, job: dict) -> str | None:
+    """Yes/No for 'Do you hold X citizenship?'. None (ask the user) when the profile doesn't say."""
+    mine = citizenships(p)
+    if not mine:
+        return None
+    q = describe(job.get("_field", {})) if job.get("_field") else ""
+    groups = []
+    if re.search(r"\beu\b|european union", q):
+        groups.append(EU)
+    if re.search(r"\beea\b", q):
+        groups.append(EEA)
+    if "nato" in q:
+        groups.append(NATO)
+    if re.search(r"\bu ?s\b|united states|american", q):
+        groups.append({"united states"})
+    if re.search(r"\bu ?k\b|united kingdom|british", q):
+        groups.append({"united kingdom"})
+    if not groups:
+        named = {c for c in DEMONYMS.values() if c in q} | {c for c in EU | NATO if c in q}
+        if not named:
+            return None                               # "citizen of which country?" isn't clear: ask
+        groups.append(named)
+    allowed = set().union(*groups)
+    return "Yes" if mine & allowed else "No"
+
+
 def cover_letter(p: dict, job: dict) -> str:
+    if job.get("cover_letter_text"):                  # written for this job by Claude
+        return job["cover_letter_text"]
     tpl = p.get("cover_letter") or ""
     return (tpl.replace("{company}", job.get("company", "your company"))
                .replace("{title}", job.get("title", "this role"))
@@ -148,6 +218,7 @@ def value_for(field: dict, profile: dict, job: dict) -> str | None:
     """Return the value to enter, or None when Sara doesn't know."""
     if field.get("type") == "file":
         return None
+    job = {**job, "_field": field}                    # some answers depend on the exact question
     hit = bank_answer(field, profile)          # user's own answers win
     if hit not in (None, ""):
         return hit

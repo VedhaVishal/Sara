@@ -118,7 +118,7 @@ Candidate resume (JSON): {json.dumps(master, ensure_ascii=False)[:8000]}"""
             return out["subject"], out["body"].rstrip() + "\n\n" + sig
         except ai.AIError:
             pass
-    subject = f"Application for {job['title']} – {name}"
+    subject = f"Application for {job['title']}, {name}"
     body = (f"Hi {job['company']} Hiring Team,\n\nI've just applied for the {job['title']} role and wanted to reach out directly. "
             f"{p.get('summary') or ''}\n\nI've attached my resume and would love the chance to talk about how I can help the team.\n\n"
             f"Thank you for your time,\n{sig}")

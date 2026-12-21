@@ -43,7 +43,8 @@ def job_description(job: dict) -> str:
             text = firecrawl_page(job.get("url") or job.get("apply_url")) or text
         text = re.sub(r"\n{3,}", "\n\n", text)[:15000]
         if len(text) > len(desc):
-            db.set_fields(job["id"], description=text)
+            from .restrict import for_profile
+            db.set_fields(job["id"], description=text, restricted=for_profile(f"{job['title']}\n{text}"))
             return text
     except Exception:
         pass
@@ -137,3 +138,90 @@ def tailored_info(job_id: int) -> dict | None:
 def _json(o) -> str:
     import json
     return json.dumps(o, indent=1, ensure_ascii=False)
+
+
+# ---------------- cover letter ----------------
+
+COVER_RULES = """You write one cover letter for a candidate applying to one job.
+- 3 or 4 short paragraphs, 180-260 words in total, first person, plain and specific.
+- Paragraph 1: the role and one concrete reason this candidate fits it.
+- Middle: 2-3 real results from the resume that match what the job asks for, with their real numbers.
+- Last: availability and a simple close. Sign off with "Kind regards," and the candidate's full name.
+- Start with "Dear Hiring Team at <company>," unless the job names a person.
+- Only facts from the resume. Never invent numbers, tools, employers, visa status or availability dates.
+- Return the letter text only, paragraphs separated by blank lines."""
+
+COVER_SCHEMA = {"type": "object", "properties": {"letter": {"type": "string"}}, "required": ["letter"],
+                "additionalProperties": False}
+
+
+def _cover_paths(job: dict) -> tuple[Path, Path]:
+    p = prof.load()["personal"]
+    who = re.sub(r"[^A-Za-z0-9_]+", "_", "_".join(x for x in (p["first_name"], p["last_name"]) if x) or "Cover")
+    company = re.sub(r"[^A-Za-z0-9]+", "_", job.get("company") or "Company").strip("_")[:40]
+    folder = RESUME_DIR / str(job["id"])
+    return folder / "cover_letter.txt", folder / f"{who}_Cover_Letter_{company}.pdf"
+
+
+def cover_letter(job_id: int, force: bool = False) -> tuple[str, Path]:
+    """(text, PDF) of this job's cover letter, writing it with Claude the first time."""
+    with _guard:
+        lock = _locks.setdefault(-job_id, threading.Lock())
+    with lock:
+        job = db.get_job(job_id)
+        if not job:
+            raise ValueError("job not found")
+        txt, pdf = _cover_paths(job)
+        if not force and txt.exists() and pdf.exists():
+            return txt.read_text(encoding="utf-8"), pdf
+        base = None
+        meta = Path(job["tailored_resume"]).parent / "tailored.json" if job.get("tailored_resume") else None
+        if meta and meta.exists():
+            import json
+            base = json.loads(meta.read_text(encoding="utf-8")).get("resume")
+        base = base or resume.load_master()
+        if not base:
+            raise ValueError("Upload your resume first (Profile → Resume)")
+        out = ai.ask_json(f"""JOB
+Title: {job['title']}
+Company: {job['company']}
+Location: {job.get('location', '')}
+Description:
+<<<
+{job_description(job) or '(no description: write to the title)'}
+>>>
+
+CANDIDATE RESUME (JSON):
+{_json(base)}""", COVER_SCHEMA, system=COVER_RULES)
+        text = out["letter"].strip()
+        txt.parent.mkdir(parents=True, exist_ok=True)
+        txt.write_text(text, encoding="utf-8")
+        resume.html_to_pdf(_cover_html(text, base, job), pdf, title=f"{base.get('name', '')} Cover Letter", author=base.get("name", ""))
+        return text, pdf
+
+
+def cover_for(job_id: int) -> tuple[str, Path | None]:
+    """Cover letter if AI is available; else the profile template filled in (text only)."""
+    if ai.available() and resume.load_master():
+        try:
+            return cover_letter(job_id)
+        except Exception:
+            pass
+    from .apply.fieldmap import cover_letter as template
+    job = db.get_job(job_id) or {}
+    return template(prof.load(), job), None
+
+
+def _cover_html(text: str, r: dict, job: dict) -> str:
+    from datetime import date
+    from html import escape as e
+    contact = " · ".join(e(x) for x in (r.get("location"), r.get("phone"), r.get("email")) if x)
+    paras = "".join(f"<p>{e(p).replace(chr(10), '<br>')}</p>" for p in re.split(r"\n\s*\n", text) if p.strip())
+    return f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>{e(r.get('name', ''))} Cover Letter</title><style>
+@page {{ size: A4; margin: 22mm 22mm; }}
+body {{ font-family: Calibri, Carlito, "Segoe UI", Arial, sans-serif; font-size: 11pt; color: #111; line-height: 1.45; }}
+h1 {{ font-size: 18pt; margin: 0; }} .c {{ color: #444; font-size: 10pt; margin: 2px 0 18px; }}
+.meta {{ margin-bottom: 16px; }} p {{ margin: 0 0 10px; }}
+</style></head><body><h1>{e(r.get('name', ''))}</h1><div class="c">{contact}</div>
+<div class="meta">{date.today().strftime('%d %B %Y')}<br>{e(job.get('company', ''))}<br>Re: {e(job.get('title', ''))}</div>
+{paras}</body></html>"""

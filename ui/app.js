@@ -29,7 +29,7 @@ const STEPS = [
     ['personal.middle_name', 'Middle name'], ['personal.preferred_name', 'Preferred name'],
     ['personal.email', 'Email', 'email', 1], ['personal.phone_country_code', 'Country code', 'text', 0, '+91'],
     ['personal.phone', 'Phone number', 'tel', 1], ['personal.date_of_birth', 'Date of birth', 'date'],
-    ['personal.nationality', 'Nationality'], ['personal.pronouns', 'Pronouns', 'text', 0, 'optional'],
+    ['personal.nationality', 'Citizenship(s)', 'text', 1, 'e.g. Indian; used for "Do you hold EU/NATO/US citizenship?" questions'], ['personal.referred_by', 'Referred by', 'text', 0, 'employee name, if someone referred you; else Sara answers No'], ['personal.pronouns', 'Pronouns', 'text', 0, 'optional'],
   ]},
   { title: 'Address', hint: 'Used for location, city and postal-code fields.', fields: [
     ['address.line1', 'Address line 1', 'text', 0, '', 'full'], ['address.line2', 'Address line 2', 'text', 0, '', 'full'],
@@ -92,7 +92,9 @@ function fieldHTML([key, label, type = 'text', req = 0, extra = '', cls = ''], v
 }
 
 function renderSteps() {
-  $('#steps').innerHTML = STEPS.map((s, i) => `<li data-i="${i}" class="${i === step ? 'active' : ''} ${i < step || STATUS.onboarded ? 'done' : ''}">${i + 1}. ${esc(s.title)}</li>`).join('');
+  const missing = new Set(STATUS.missing || []);
+  const todo = st => (st.fields || []).some(f => f[3] && missing.has(f[0])) || (st.resume && missing.has('resume'));
+  $('#steps').innerHTML = STEPS.map((s, i) => `<li data-i="${i}" class="${i === step ? 'active' : ''} ${todo(s) ? 'todo' : (i < step || STATUS.onboarded || missing.size) ? 'done' : ''}" ${todo(s) ? 'title="Has a required field to fill"' : ''}>${i + 1}. ${esc(s.title)}</li>`).join('');
   $$('#steps li').forEach(li => li.onclick = async () => { await saveStep(); step = +li.dataset.i; renderStep(); });
 }
 
@@ -301,13 +303,13 @@ function age(iso) {
 }
 function cardHTML(j) {
   const applyBtn = ['new', 'saved', 'applying'].includes(j.status) ? `<button class="primary" data-apply="${j.id}">Apply</button>` : '';
-  const save = j.status === 'new' ? `<button data-move="${j.id}:saved">Save</button><button data-move="${j.id}:skipped" title="Hide this job">Skip</button>` : '';
+  const save = j.status === 'new' ? `<button data-move="${j.id}:saved">Save</button><button class="icon" data-move="${j.id}:skipped" title="Skip: hide this job" aria-label="Skip this job">✕</button>` : '';
   return `<div class="card" draggable="true" data-id="${j.id}">
     <div class="t" data-open="${j.id}">${esc(j.title)}</div>
     <div class="c">${esc(j.company)}</div>
     <div class="l">${esc(j.location || '')}${j.remote ? ' · Remote' : ''}${j.salary ? ' · ' + esc(j.salary) : ''}</div>
-    <div class="row">${j.match_score ? `<span class="match ${j.match_score >= 60 ? 'hi' : j.match_score >= 40 ? 'mid' : 'lo'}">${j.match_score}% match</span>` : ''}${j.job_type === 'internship' ? `<span class="chip intern">Internship${j.paid ? ' · ' + (j.paid === 'paid' ? 'Paid' : 'Unpaid') : ''}</span>` : ''}<span class="chip">${esc(j.source)}</span><span class="muted">${age(j.posted_at || j.first_seen)}</span>${MAIL[j.id] ? `<span class="chip mail" data-open="${j.id}">✉ ${MAIL[j.id]}</span>` : ''}</div>
-    <div class="row">${applyBtn}<a class="button" href="${esc(j.url)}" target="_blank" rel="noopener">Open</a>${save}</div>
+    <div class="row">${j.match_score ? `<span class="match ${j.match_score >= 60 ? 'hi' : j.match_score >= 40 ? 'mid' : 'lo'}">${j.match_score}% match</span>` : ''}${j.restricted ? `<span class="chip block" title="${esc(j.restricted)}">⚠ ${esc(j.restricted)}</span>` : ''}${j.job_type === 'internship' ? `<span class="chip intern">Internship${j.paid ? ' · ' + (j.paid === 'paid' ? 'Paid' : 'Unpaid') : ''}</span>` : ''}<span class="chip">${esc(j.source)}</span><span class="muted">${age(j.posted_at || j.first_seen)}</span>${MAIL[j.id] ? `<span class="chip mail" data-open="${j.id}">✉ ${MAIL[j.id]}</span>` : ''}</div>
+    <div class="actions">${applyBtn || '<span></span>'}<a class="button" href="${esc(j.url)}" target="_blank" rel="noopener">Open</a>${save}</div>
   </div>`;
 }
 function renderBoard() {
@@ -371,14 +373,15 @@ async function openJob(id) {
   const j = CURRENT = await api(`/api/jobs/${id}`);
   $('#jd-title').textContent = j.title;
   $('#jd-sub').textContent = `${j.company} · ${j.location || ''}`;
-  $('#jd-meta').innerHTML = [j.source, j.remote ? 'Remote' : '', j.salary, j.posted_at ? 'Posted ' + age(j.posted_at) : '', j.applied_at ? 'Applied ' + age(j.applied_at) : '']
+  $('#jd-meta').innerHTML = (j.restricted ? `<span class="chip block">⚠ ${esc(j.restricted)}</span>` : '') +
+    [j.source, j.remote ? 'Remote' : '', j.salary, j.posted_at ? 'Posted ' + age(j.posted_at) : '', j.applied_at ? 'Applied ' + age(j.applied_at) : '']
     .filter(Boolean).map(x => `<span class="chip">${esc(x)}</span>`).join('');
   $('#jd-desc').textContent = j.description || 'No description captured. Open the posting to read it.';
   $('#jd-notes').value = j.notes || '';
   $('#jd-status').innerHTML = STATUS.statuses.map(s => `<option ${s === j.status ? 'selected' : ''}>${s}</option>`).join('');
   $('#jd-open').href = j.url;
   $('#job-dialog').showModal();
-  renderTailored(j); renderOutreach(j);
+  renderTailored(j); renderCover(j); renderOutreach(j);
 }
 $('#jd-status').onchange = () => moveJob(CURRENT.id, $('#jd-status').value);
 $('#jd-notes').onchange = () => api(`/api/jobs/${CURRENT.id}`, { method: 'PATCH', body: JSON.stringify({ notes: $('#jd-notes').value }) });
@@ -403,6 +406,28 @@ $('#jd-tailor').onclick = async () => {
   catch (e) { banner(e.message, true); b.textContent = 'Tailor now'; }
   b.disabled = false;
 };
+async function renderCover(j) {
+  const c = await api(`/api/jobs/${j.id}/cover-letter?peek=1`), body = $('#jd-cover-body');
+  $('#jd-cover-state').textContent = c.text ? 'written for this job' : '';
+  if (!c.text) {
+    body.innerHTML = `<p class="muted">Sara writes one for this job when you press Apply, and fills it into cover-letter boxes and uploads.</p>
+      <div class="row-btns"><button type="button" id="cover-make">Write it now</button></div>`;
+  } else {
+    body.innerHTML = `<textarea id="cover-text" rows="10">${esc(c.text)}</textarea>
+      <div class="row-btns"><button type="button" class="primary" id="cover-save">Save edits</button>
+      ${c.pdf ? `<a class="button" target="_blank" href="/api/jobs/${j.id}/cover-letter.pdf?t=${Date.now()}">View PDF</a>` : ''}
+      <button type="button" id="cover-make">Rewrite</button></div>`;
+    $('#cover-save').onclick = async () => {
+      await api(`/api/jobs/${j.id}/cover-letter`, { method: 'PUT', body: JSON.stringify({ text: $('#cover-text').value }) });
+      $('#jd-cover-state').textContent = 'saved ✓';
+    };
+  }
+  $('#cover-make').onclick = async () => {
+    const b = $('#cover-make'); b.disabled = true; b.innerHTML = '<span class="spin"></span>Writing… (about 20 seconds)';
+    try { await api(`/api/jobs/${j.id}/cover-letter?force=1`); await renderCover(j); }
+    catch (e) { banner(e.message, true); b.disabled = false; b.textContent = 'Write it now'; }
+  };
+}
 async function renderOutreach(j) {
   const o = await api(`/api/jobs/${j.id}/outreach`), body = $('#jd-out-body'), st = $('#jd-out-state');
   const state = { draft: 'draft ready', sent: 'sent ' + age(o.sent_at), no_email: 'no HR email found', pending: 'working…', failed: 'failed' };

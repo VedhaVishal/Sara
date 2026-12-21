@@ -27,6 +27,7 @@ DEFAULT_SETTINGS: dict = {
     "title_must_match": True,           # for broad feeds, keep only titles containing a keyword
     "max_age_days": 15,                 # ignore postings older than this (15 at most)
     "include_internships": True,        # also fetch internships, paid and unpaid
+    "hide_restricted": True,            # hide jobs that need a citizenship or security clearance you don't have
     "search_all_countries": True,       # search every country, a batch per day (all in ~15 days)
     "indeed_domain": "in.indeed.com",
     # Company career boards (public ATS APIs)

@@ -29,8 +29,8 @@ def ask_json(prompt: str, schema: dict, system: str = "", timeout: int = 300) ->
     model = config.load_settings().get("ai_model")
     if model:
         cmd += ["--model", model]
-    if system:
-        cmd += ["--system-prompt", system]
+    from .humanize import STYLE_RULES, clean_all
+    cmd += ["--system-prompt", (system + "\n\n" if system else "") + STYLE_RULES]
     work = config.DATA / "tmp"                       # neutral folder: no project instructions get loaded
     work.mkdir(parents=True, exist_ok=True)
     try:
@@ -50,4 +50,4 @@ def ask_json(prompt: str, schema: dict, system: str = "", timeout: int = 300) ->
             data = json.loads(out.get("result") or "")
         except json.JSONDecodeError:
             raise AIError("Claude did not return valid JSON")
-    return data
+    return clean_all(data)                            # no em dashes or stock AI phrases in anything we produce

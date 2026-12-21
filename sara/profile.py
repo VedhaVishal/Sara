@@ -18,7 +18,7 @@ EMPTY_PROFILE: dict = {
     "personal": {
         "first_name": "", "middle_name": "", "last_name": "", "preferred_name": "",
         "email": "", "phone_country_code": "+91", "phone": "",
-        "date_of_birth": "", "pronouns": "", "nationality": "",
+        "date_of_birth": "", "pronouns": "", "nationality": "", "referred_by": "",
     },
     "address": {"line1": "", "line2": "", "city": "", "state": "", "postal_code": "", "country": ""},
     "links": {"linkedin": "", "github": "", "portfolio": "", "twitter": "", "leetcode": "", "other": ""},
@@ -48,7 +48,7 @@ EMPTY_PROFILE: dict = {
 
 REQUIRED = [
     ("personal", "first_name"), ("personal", "last_name"), ("personal", "email"),
-    ("personal", "phone"), ("address", "city"), ("address", "country"),
+    ("personal", "phone"), ("personal", "nationality"), ("address", "city"), ("address", "country"),
 ]
 
 

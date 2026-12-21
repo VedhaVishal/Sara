@@ -50,10 +50,15 @@ class Filler:
         self.asked: dict[str, dict] = {}      # every field we ever asked about (for harvesting answers)
         self.clicked_next: set[str] = set()
         self.easy_apply_clicked = False
+        self.cover: Path | None = None        # cover letter PDF written for this job
+        self.restricted = ""                  # set when the form demands a citizenship the person doesn't hold
 
     # ---- one pass over every frame of the page ----
     def fill(self, page) -> dict:
-        report = {"filled": 0, "unknown": [], "submit": False, "consent": 0}
+        report = {"filled": 0, "unknown": [], "submit": False, "consent": 0, "restricted": ""}
+        parent = getattr(self, "parent", None)
+        if parent and self.resume_pending and not parent.resume_pending:   # parent tab got the tailored files
+            self.resume, self.cover, self.resume_pending = parent.resume or self.resume, parent.cover, False
         for frame in page.frames:
             try:
                 fields = frame.evaluate(page_js.COLLECT)
@@ -73,6 +78,7 @@ class Filler:
                     self._field(frame, f, report)
         # unknown fields that the user has since filled no longer count as unknown
         report["unknown"] = list(self.unknown.values())
+        report["restricted"] = self.restricted
         self._buttons(page, report)
         return report
 
@@ -83,16 +89,24 @@ class Filler:
             parent = getattr(self, "parent", None)
             if parent and self.resume is None and not parent.resume_pending:
                 self.resume, self.resume_pending = parent.resume, False
-            if fieldmap.file_kind(f) == "resume" and self.resume is None and self.resume_pending:
-                return                            # come back once the tailored resume is ready
+            if parent and self.cover is None and not parent.resume_pending:
+                self.cover = parent.cover
+            kind = fieldmap.file_kind(f)
+            if kind in ("resume", "cover") and self.resume_pending:
+                return                            # come back once the tailored resume / cover letter is ready
             self.touched.add(f["sid"])
-            if fieldmap.file_kind(f) == "resume" and self.resume:
+            path = self.resume if kind == "resume" else self.cover if kind == "cover" else None
+            if path:
                 try:
-                    loc.set_input_files(str(self.resume))
+                    loc.set_input_files(str(path))
                     report["filled"] += 1
                 except Exception as e:
                     log.debug("file upload failed: %s", e)
+            elif f.get("required") or kind == "cover":
+                self._ask(frame, f)
             return
+        if fieldmap.is_cover_text(f) and self.resume_pending:
+            return                                # the job's own cover letter is still being written
         if t == "checkbox":
             self.touched.add(f["sid"])
             if fieldmap.is_consent(f):                    # consent / terms: the human decides
@@ -107,6 +121,7 @@ class Filler:
                 self._ask(frame, f)
             return
         v = fieldmap.value_for(f, self.profile, self.job)
+        self._check_gate(f, v)
         if v is None:
             if f.get("required") or f.get("label"):
                 self._ask(frame, f)
@@ -136,6 +151,7 @@ class Filler:
             report["consent"] += 1
             return
         v = fieldmap.value_for(g, self.profile, self.job)
+        self._check_gate(g, v)
         opt = fieldmap.pick_option(v, g["options"]) if v else None
         if opt is None:
             self._ask(frame, g)
@@ -161,6 +177,12 @@ class Filler:
             return True
         except Exception:
             return False
+
+    def _check_gate(self, f: dict, v: str | None) -> None:
+        if v == "No" and fieldmap.is_citizenship_gate(f):
+            m = re.search(r"(eu|nato|eea|u\.?s\.?|united states|u\.?k\.?|british)(\s+or\s+(eu|nato|eea|u\.?s\.?|u\.?k\.?))?",
+                          f.get("label", ""), re.I)
+            self.restricted = f"needs {m.group(0).upper()} citizenship" if m else "needs a citizenship you don't hold"
 
     def _ask(self, frame, f: dict) -> None:
         if f.get("label"):
@@ -204,6 +226,10 @@ class Filler:
             self._banner(page, "Not an Easy Apply job. Click Apply; I'll fill the company form in the new tab.", BLUE)
             return
 
+        if self.restricted:
+            self._banner(page, f"Heads up: this job {self.restricted}, which your profile says you don't have, so it will "
+                               "likely be rejected. I've hidden it from your board. Close this tab to skip it.", ORANGE)
+            return
         if submit_found:
             msg = "All filled. Review the form, then click the green-outlined Submit button yourself."
             if self.unknown or report["consent"]:
@@ -278,6 +304,24 @@ class Api:
         path.write_bytes(r.content)
         return path
 
+    def job_cover(self, job_id: int, dest_dir: Path) -> tuple[str, Path | None]:
+        """This job's cover letter: (text for text boxes, PDF for upload fields)."""
+        try:
+            r = self.http.get(f"/api/jobs/{job_id}/cover-letter", timeout=400)
+            if r.status_code != 200:
+                return "", None
+            data = r.json()
+            pdf = self.http.get(f"/api/jobs/{job_id}/cover-letter.pdf", timeout=120)
+            path = None
+            if pdf.status_code == 200:
+                name = re.findall(r'filename\*?=(?:UTF-8\'\')?"?([^";]+)', pdf.headers.get("content-disposition", ""))
+                path = dest_dir / str(job_id) / (Path(name[0]).name if name else "Cover_Letter.pdf")
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(pdf.content)
+            return data.get("text", ""), path
+        except httpx.HTTPError:
+            return "", None
+
     def next_job(self) -> dict | None:
         r = self.http.get("/api/apply/next")
         return r.json() if r.status_code == 200 else None
@@ -338,7 +382,7 @@ def run_agent(single_url: str | None = None, headless: bool = False) -> None:
             if opener in tabs:
                 parent = tabs[opener]["filler"]
                 child = Filler(profile, tabs[opener]["job"], None if parent.resume_pending else (parent.resume or resume), auto_next)
-                child.resume_pending = parent.resume_pending
+                child.resume_pending, child.cover = parent.resume_pending, parent.cover
                 if child.resume_pending:      # pick up the tailored resume when the parent tab gets it
                     child.parent = parent
                 tabs[page] = {"job": tabs[opener]["job"], "filler": child, "reported": set()}
@@ -358,6 +402,10 @@ def run_agent(single_url: str | None = None, headless: bool = False) -> None:
 
                 def fetch_resume():
                     filler.resume = api.job_resume(job["id"], config.DATA / "tmp") or resume
+                    text, pdf = api.job_cover(job["id"], config.DATA / "tmp")
+                    if text:
+                        filler.job["cover_letter_text"] = text
+                    filler.cover = pdf
                     filler.resume_pending = False
 
                 threading.Thread(target=fetch_resume, daemon=True).start()
@@ -401,6 +449,9 @@ def run_agent(single_url: str | None = None, headless: bool = False) -> None:
                 except Exception as e:
                     log.debug("fill pass failed: %s", e)
                     continue
+                if report.get("restricted") and entry["job"].get("id") and "restricted" not in entry["reported"]:
+                    api.job_event(entry["job"]["id"], "restricted", {"reason": report["restricted"]})
+                    entry["reported"].add("restricted")
                 new_q = [dict(q, job_id=entry["job"].get("id")) for q in report["unknown"]
                          if q["question"] not in entry["reported"]]
                 if new_q:

@@ -13,6 +13,14 @@ to that job, and stops at the **Submit** button. You review the form and click S
 - **Every country**: each day searches your own locations plus the next batch of ~13 countries,
   so all 195 come round every 15 days without getting blocked.
 - Optional **Firecrawl** and **Apify** keys add hosted scrapers for sites that block Sara's own browser.
+- Jobs that need a citizenship you don't hold (e.g. "must hold EU or NATO citizenship") or a security
+  clearance are hidden, based on the citizenship in your profile. If a form only reveals it while applying,
+  Sara warns you on the page and hides the job.
+- A cover letter written for each job: typed into cover-letter boxes and uploaded as a PDF where asked.
+  Edit it in the job window if you like.
+- Everything Sara writes avoids AI tells (no em dashes, no stock phrases like "leverage" or "I am writing to
+  express"), and PDFs carry your name in their metadata, not the tool's.
+- "Were you referred?" is answered No unless you name a referrer; "How did you hear about us?" defaults to LinkedIn.
 - Light and dark mode (button at the top right).
 - Each application gets its own tailored resume (PDF), using only facts from your resume.
 - After you apply, Sara looks for a real HR email (job post + company website, never guessed) and drafts a
