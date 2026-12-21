@@ -1,13 +1,13 @@
 # Sara: job finder + autofill apply agent
 
-Sara collects job postings every day, keeps them on a kanban board, and when you press **Apply** it
+Sara collects job postings every day, keeps them on a job board, and when you press **Apply** it
 opens the application in a browser, fills in every field from your profile, uploads a resume tailored
 to that job, and stops at the **Submit** button. You review the form and click Submit yourself. Sara never submits.
 
 - Upload your resume once: Sara reads it, fills your profile, rewrites it in Google's XYZ format
   ("Accomplished X as measured by Y, by doing Z") and picks the roles you fit for the daily search.
 - Every job gets a match score against your resume; the board shows best matches first.
-- Only postings from the last **15 days** are kept, and older ones drop off the New/Saved columns
+- Only postings from the last **15 days** are kept, and older ones drop off the New and Saved tabs
   (anything you applied to stays).
 - **Internships too**, paid and unpaid (Internshala, LinkedIn, Indeed), with a filter for each.
 - **Every country**: each day searches your own locations plus the next batch of ~13 countries,
@@ -65,11 +65,11 @@ You can change any of it later under **Profile** and **Search & sources**.
 |---|---|
 | **Daily fetch** (`run_ingest.bat` / `python -m sara.ingest`) | Pulls jobs from every enabled source. Each source runs on its own, so a blocked site never stops the others. |
 | **No duplicates** | A job already stored (same link without tracking parameters, or same company + title + location from another site) is skipped and **never updated**. Your statuses and notes stay as they are. |
-| **Board** | Columns New, Saved, Applying, Applied, Interview, Offer, Rejected. Drag cards between them; click a title for the description and notes. |
-| **Apply** | Opens the job in Sara's browser window and fills the form. It clicks *Next/Continue* between steps (turn off in settings) but **never Submit**. The Submit button gets a green outline. When you click it, the job moves to *Applied*. |
+| **Board** | A full-width job list with tabs: New (includes jobs you're applying to), Saved, Applied, Interview (includes offers), Rejected. Search, filter by source, match % and job type, and use each row's buttons to move a job; click a title for the description, notes, resume, cover letter and HR email. |
+| **Apply** | Opens the job in Sara's browser window and fills the form (LinkedIn jobs: see below). It clicks *Next/Continue* between steps (turn off in settings) but **never Submit**. The Submit button gets a green outline. When you click it, the job moves to *Applied*. |
 | **Questions** | Fields Sara can't answer are outlined in orange and listed under **Questions**. Answer once and Sara reuses the answer on every later form. Anything you type into such a field yourself is also saved when you submit. Consent and "I agree" boxes are always left for you. |
 | **Match %** | Local score from your resume's skills and the roles you fit. Senior titles count half for early-career profiles. Filter by 40/60/75%+. |
-| **Tailored resume** | Made when you press Apply (or "Tailor now" in the job window). Shows which job keywords it covers and which you lack. Saved in `data/resumes/<job>/`. |
+| **Resume per job** | Made when you press Apply (or "Tailor now" in the job window). If the job matches your resume 80% or more, your main XYZ resume is used as it is; below that Sara tailors one for the company and shows which job keywords it covers and which you lack. Saved with the cover letter and job post in `data/applications/<Company>_<Title>_<id>/`. |
 | **HR email** | After a job moves to Applied, Sara searches the post and the company's site (/careers, /contact, /about) for HR addresses, ranks hr@/careers@/talent@ first, and drafts the email. Nothing is sent until you click **Send**. |
 | **Job boards** | Directory of 20 boards (LinkedIn, Naukri, Indeed, foundit, Instahyre, Wellfound, ...): what Sara does with each, whether you're signed in in Sara's browser, jobs found / applied, and your own notes. "Sign in" opens the board in Sara's browser. |
 | **Logins** | Sara's browser keeps its own logins (in `data/browser`). Sign in to LinkedIn, Naukri or Workday once in that window and you stay signed in. |
@@ -91,7 +91,7 @@ In testing, Naukri and Indeed block headless browsers, so expect those two to sh
 ### Site-specific notes for Apply
 
 - **Greenhouse / Lever / Ashby / Workable / most company forms**: filled directly.
-- **LinkedIn**: Easy Apply jobs are opened and filled step by step. For other jobs, click *Apply* and Sara fills the company's form in the new tab.
+- **LinkedIn**: LinkedIn blocks Sara's own browser with "I'm not a robot" checks, so LinkedIn jobs open in your normal browser instead. Either fill them yourself (paste the company's form link into the job window and Sara fills that page), or let Claude in Chrome fill them (next section).
 - **Naukri**: its *Apply* button can submit in one click, so Sara never presses it.
 - **Workday**: needs an account per company. Create or sign in yourself; Sara fills the steps after that.
 
@@ -156,9 +156,11 @@ sara/
   ingest.py         daily fetch runner
   db.py             SQLite store, duplicate rules
   profile.py        profile, resume, answer bank
-  sources/          apis.py (ATS + feeds), browser.py (LinkedIn, Naukri, Indeed)
+  sources/          apis.py (ATS + feeds), browser.py (LinkedIn, Naukri, Indeed), extra.py (Internshala, Firecrawl, Apify)
+  tailor.py         per-job resume + cover letter, application folders
+  restrict.py       citizenship / clearance detection
   apply/            agent.py (browser loop), fieldmap.py (field -> answer), page_js.py
-ui/                 onboarding wizard + kanban board
+ui/                 onboarding wizard, job list, settings
 tests/              unit tests and a mock application form
 KANBAN.md           development board
 ```
