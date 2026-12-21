@@ -217,10 +217,10 @@ function settingsHTML() {
   const s = SETTINGS, list = k => esc((s[k] || []).join(', '));
   return `<fieldset><legend>Search</legend><div class="grid">
     <label class="full">Job titles / keywords <span class="hint">comma-separated, e.g. python developer, backend engineer</span><input data-k="keywords" value="${list('keywords')}"></label>
-    <label class="full">Locations <span class="hint">cities or countries; add "Remote" for remote jobs</span><input data-k="locations" value="${list('locations')}"></label>
+    <label class="check full"><input type="checkbox" id="all-locations" ${(s.locations || []).length ? '' : 'checked'}> All locations (anywhere in the world, including remote)</label>
+    <label class="full">Or only these locations <span class="hint">cities or countries, comma-separated; add "Remote" for remote jobs</span><input data-k="locations" value="${list('locations')}" ${(s.locations || []).length ? '' : 'disabled placeholder="Searching everywhere"'}></label>
     <label class="full">Skip titles containing <span class="hint">e.g. senior, lead, principal</span><input data-k="exclude_keywords" value="${list('exclude_keywords')}"></label>
     <label>Only postings from the last (days) <span class="hint">15 at most</span><input data-k="max_age_days" type="number" min="1" max="15" value="${Math.min(s.max_age_days || 15, 15)}"></label>
-    <label>Indeed site<input data-k="indeed_domain" value="${esc(s.indeed_domain)}"></label>
     <label class="check full"><input type="checkbox" data-k="include_internships" ${s.include_internships ? 'checked' : ''}> Also find internships (paid and unpaid)</label>
     <label class="check full"><input type="checkbox" data-k="search_all_countries" ${s.search_all_countries ? 'checked' : ''}> Search every country <span class="hint">a batch a day, all ${SCRAPERS.countries_total || 'of them'} every ${SCRAPERS.cycle_days || 15} days${SCRAPERS.countries_today?.length ? ' · today: ' + esc(SCRAPERS.countries_today.join(', ')) : ''}</span></label>
     <label class="check full"><input type="checkbox" data-k="title_must_match" ${s.title_must_match ? 'checked' : ''}> Only keep jobs whose title contains one of the keywords</label>
@@ -264,8 +264,16 @@ function collectSettings(root) {
     else SETTINGS[k] = el.value.trim();
   }
   for (const el of $$('[data-src]', root)) SETTINGS.sources[el.dataset.src] = el.checked;
+  if ($('#all-locations', root)?.checked) SETTINGS.locations = [];
 }
-$('#save-settings').onclick = async () => {
+document.addEventListener('change', e => {
+  if (e.target.id !== 'all-locations') return;
+  const inp = $('[data-k="locations"]');
+  inp.disabled = e.target.checked;
+  inp.placeholder = e.target.checked ? 'Searching everywhere' : 'e.g. Netherlands, Germany, Bengaluru, Remote';
+  if (e.target.checked) inp.value = '';
+});
+async function saveSettings() {
   collectSettings($('#settings-form'));
   const addr = $('#gmail-addr')?.value.trim(), pass = $('#gmail-pass')?.value.trim();
   if (addr && (pass || addr !== SETTINGS.gmail_address)) {
@@ -280,7 +288,8 @@ $('#save-settings').onclick = async () => {
   $('#settings-form').innerHTML = settingsHTML();
   $('#settings-state').textContent = 'Saved ✓';
   setTimeout(() => $('#settings-state').textContent = '', 2000);
-};
+}
+$('#save-settings').onclick = saveSettings;
 
 // ---------------------------------------------------------------- board
 const LIMIT = 150;
@@ -514,6 +523,7 @@ async function loadJobs() {
 
 let wasRunning = false;
 $('#btn-ingest').onclick = async () => {
+  if (!$('#view-settings').hidden) await saveSettings();     // fetching from this page saves what's typed first
   if (!SETTINGS.keywords?.length) { banner('Add job titles / keywords first.', true); show('settings'); return; }
   await api('/api/ingest', { method: 'POST', body: '{}' });
   banner('Fetching jobs from all sources… this takes a few minutes. New jobs appear in the New column.');

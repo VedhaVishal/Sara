@@ -225,7 +225,9 @@ def _naukri_dom(page) -> list[dict]:
 def indeed(settings: dict) -> list[dict]:
     from playwright.sync_api import sync_playwright
 
-    home = settings.get("indeed_domain") or "in.indeed.com"
+    from .. import profile as prof
+    country = (prof.load().get("address", {}).get("country") or "").strip()
+    home = INDEED.get(country) or settings.get("indeed_domain") or "www.indeed.com"
     days = max_age(settings)
     own_locs = [l for l in settings.get("locations", []) if l.strip()] or [""]
     groups = ["(" + " or ".join(f'"{k.strip()}"' for k in settings.get("keywords", [])[:6] if k.strip()) + ")"]
