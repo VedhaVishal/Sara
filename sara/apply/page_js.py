@@ -84,16 +84,22 @@ BUTTONS = r"""
   const vis = el => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
     return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
   const text = el => ((el.innerText || el.value || el.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim());
-  const SUBMIT = /^(submit|submit application|submit your application|send application|send|apply|apply now|finish|complete application|done)$/i;
+  // Strong words always mean "send the application"; a bare "Apply" only counts inside a form/dialog
+  // that has fields, otherwise it is a start-the-application button (LinkedIn, Workday, job pages).
+  const STRONG = /^(submit|submit application|submit your application|send application|send|finish|complete application)$/i;
+  const WEAK = /^(apply|apply now|done)$/i;
   const NEXT = /^(next|continue|review|review application|review your application|save (&|and) continue|next step|proceed)$/i;
+  const fieldsIn = root => root ? root.querySelectorAll('[data-sara-id]').length : 0;
   const btns = [...document.querySelectorAll('button, input[type=submit], [role=button], a.button')].filter(vis);
   let submit = [], next = [];
   let n = window.__saraB || 0;
   for (const b of btns) {
     const t = text(b);
     if (!b.dataset.saraBtn) b.dataset.saraBtn = 'b' + (++n);
-    if (SUBMIT.test(t) || (b.type === 'submit' && !NEXT.test(t) && /submit|apply|send/i.test(t))) submit.push(b.dataset.saraBtn);
-    else if (NEXT.test(t)) next.push(b.dataset.saraBtn);
+    const box = b.closest('form, [role=dialog], [aria-modal=true]');
+    if (NEXT.test(t)) next.push(b.dataset.saraBtn);
+    else if (STRONG.test(t) && (fieldsIn(box) >= 2 || fieldsIn(document) >= 2)) submit.push(b.dataset.saraBtn);
+    else if (WEAK.test(t) && fieldsIn(box) >= 2) submit.push(b.dataset.saraBtn);
   }
   window.__saraB = n;
   return { submit, next };
@@ -109,7 +115,17 @@ MARK_SUBMIT = r"""
     b.dataset.saraArmed = '1';
     b.style.outline = '4px solid #16a34a'; b.style.outlineOffset = '3px';
     b.style.boxShadow = '0 0 0 8px rgba(22,163,74,.25)';
-    b.addEventListener('click', () => { try { window.saraSubmitted && window.saraSubmitted(location.href); } catch (e) {} }, true);
+    b.addEventListener('click', () => {
+      // capture what is in the form right now: the page usually navigates away after submit
+      const values = {};
+      for (const el of document.querySelectorAll('[data-sara-id]')) {
+        const t = (el.type || '').toLowerCase();
+        if (t === 'radio' || t === 'checkbox') { if (el.checked) values[el.dataset.saraId] = 'checked'; }
+        else if (el.tagName === 'SELECT') { const o = el.options[el.selectedIndex]; if (o && el.selectedIndex > 0) values[el.dataset.saraId] = o.text.trim(); }
+        else if (t !== 'file' && el.value) values[el.dataset.saraId] = el.value;
+      }
+      try { window.saraSubmitted && window.saraSubmitted(location.href, values); } catch (e) {}
+    }, true);
   }
   const first = ids.length ? document.querySelector(`[data-sara-btn="${ids[0]}"]`) : null;
   if (first && !window.__saraScrolled) { window.__saraScrolled = 1; first.scrollIntoView({block: 'center', behavior: 'smooth'}); }

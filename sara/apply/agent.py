@@ -158,7 +158,7 @@ class Filler:
     def _ask(self, frame, f: dict) -> None:
         if f.get("label"):
             self.unknown[f["sid"]] = self.asked[f["sid"]] = {"sid": f["sid"], "question": f["label"][:300], "options": f.get("options", []),
-                                      "required": bool(f.get("required"))}
+                                      "optionIds": f.get("optionIds", []), "required": bool(f.get("required"))}
         self._flag(frame, f.get("optionIds") or [f["sid"]], ORANGE)
 
     def _flag(self, frame, ids: list[str], color: str) -> None:
@@ -220,32 +220,17 @@ class Filler:
     def _banner(self, page, msg: str, color: str) -> None:
         self._safe(lambda: page.evaluate(page_js.BANNER, [msg, color]))
 
-    def harvest_answers(self, page) -> list[dict]:
-        """After the user submits: read what they typed into the fields Sara didn't know."""
+    def harvest_answers(self, values: dict) -> list[dict]:
+        """values = {sara-id: value} captured in the page at the moment Submit was clicked.
+        Returns answers the user typed into fields Sara didn't know, for the answer bank."""
         out = []
-        if not self.asked:
-            return out
-        for frame in page.frames:
-            try:
-                fields = frame.evaluate(page_js.COLLECT)
-            except Exception:
-                continue
-            for f in fields:
-                q = self.asked.get(f["sid"])
-                if not q:
-                    continue
-                val = f.get("value")
-                if f.get("kind") == "group":
-                    val = None
-                    for oid, opt in zip(f["optionIds"], f["options"]):
-                        try:
-                            if frame.locator(f'[data-sara-id="{oid}"]').is_checked():
-                                val = opt
-                                break
-                        except Exception:
-                            pass
-                if val and val != "file":
-                    out.append({"question": q["question"], "answer": val})
+        for sid, q in self.asked.items():
+            if q.get("optionIds"):
+                val = next((opt for oid, opt in zip(q["optionIds"], q["options"]) if values.get(oid) == "checked"), None)
+            else:
+                val = values.get(sid)
+            if val and val != "checked":
+                out.append({"question": q["question"], "answer": val})
         return out
 
 
@@ -313,12 +298,12 @@ def run_agent(single_url: str | None = None, headless: bool = False) -> None:
             args=["--start-maximized"],
         )
 
-        def on_submit(source, url):
+        def on_submit(source, url, values=None):
             entry = tabs.get(source["page"])
             if not entry:
                 return
             job = entry["job"]
-            answers = entry["filler"].harvest_answers(source["page"])
+            answers = entry["filler"].harvest_answers(values or {})
             if answers:
                 api.add_answers(answers)
             if job.get("id"):

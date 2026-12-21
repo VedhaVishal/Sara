@@ -49,12 +49,34 @@ def test_fills_both_steps_and_stops_at_submit(page, fake_profile, tmp_path):
     assert page.evaluate("document.getElementById('__sara_banner') !== null")
 
 
-def test_answers_typed_by_user_are_harvested(page, fake_profile, tmp_path):
-    page.goto(FORM.as_uri())
+def test_start_apply_button_is_not_treated_as_submit(page, fake_profile):
+    page.goto((Path(__file__).parent / "fixtures" / "mock_posting.html").as_uri())
     f = Filler(fake_profile, {"company": "Acme", "title": "X"}, None)
-    for _ in range(3):
-        f.fill(page)
-        page.wait_for_timeout(300)
-    page.fill("#fav", "Hash map")
-    answers = f.harvest_answers(page)
+    report = f.fill(page)
+    assert report["submit"] is False
+    assert page.get_attribute("#apply", "data-sara-armed") is None
+
+
+def test_submit_click_reports_values_typed_by_user(fake_profile):
+    pw_api = pytest.importorskip("playwright.sync_api")
+    with pw_api.sync_playwright() as pw:
+        try:
+            browser = pw.chromium.launch(headless=True)
+        except Exception as e:
+            pytest.skip(str(e))
+        ctx = browser.new_context()
+        got = []
+        ctx.expose_binding("saraSubmitted", lambda source, url, values=None: got.append(values))
+        page = ctx.new_page()
+        page.goto(FORM.as_uri())
+        f = Filler(fake_profile, {"company": "Acme", "title": "X"}, None)
+        for _ in range(4):
+            f.fill(page)
+            page.wait_for_timeout(300)
+        page.fill("#fav", "Hash map")
+        page.click("#submit")               # the human clicks Submit
+        page.wait_for_timeout(500)
+        browser.close()
+    assert got, "submit click was not reported"
+    answers = f.harvest_answers(got[0])
     assert {"question": "What is your favourite data structure? *", "answer": "Hash map"} in answers
