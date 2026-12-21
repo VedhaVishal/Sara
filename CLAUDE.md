@@ -58,7 +58,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1    # once: venv, requirements
 
 - Never click or automate Submit, "Submit application", "Send", or Naukri's one-click Apply. The user submits.
 - Never bypass CAPTCHAs or bot checks, and never type passwords or create accounts on job sites. On LinkedIn and Naukri, scraping is logged-out only, and Sara skips a site for the day when it is blocked.
-- Secrets (Gmail app password, Firecrawl/Apify keys) go in Windows Credential Manager via `keyring`. Gmail uses the service "sara"; the scraper keys use "sara-keys". Never write secrets to files or settings.
+- Secrets (Gmail app password, Firecrawl/Apify keys) go in Windows Credential Manager via `keyring`. Gmail uses the service "sara-gmail"; the scraper keys use "sara-keys". Never write secrets to files or settings.
 - Generated resumes and cover letters may use only facts from the user's resume.
 - The API binds to `127.0.0.1` only.
 - `.claude/` is git-ignored except `.claude/skills/`, which ships with the repo.
