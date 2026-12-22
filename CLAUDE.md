@@ -34,10 +34,10 @@ powershell -ExecutionPolicy Bypass -File setup.ps1    # once: venv, requirements
   - `base.py` holds freshness: `MAX_AGE_DAYS = 15` and `too_old`, which drops unknown dates unless the site already filtered by date.
   - `countries.py` rotates through a daily batch of countries, with state in `data/rotation.json`.
   - `ingest.py` runs each source on its own, so one failure or block never stops the others.
-- **Classification on insert**: `classify` sets job_type and paid/unpaid. `restrict.for_profile` flags citizenship or clearance requirements against the profile's nationality. Changing nationality triggers `db.recheck_restrictions()`.
+- **Classification on insert**: `classify` sets job_type and paid/unpaid. `restrict.check` returns why the person can't get a job (citizenship/clearance, no visa sponsorship, a required language, too many years of experience), or ''. The reason goes in the `restricted` column, and `list_jobs` hides those jobs. `restrict.context()` loads the profile and settings once per batch. Changing nationality or the check settings triggers `db.recheck_restrictions()`.
 - **`sara/profile.py`**: `data/profile/profile.json` holds the profile. Also here: `REQUIRED` fields for onboarding, the answer bank, and pending questions.
 - **`sara/resume.py`** parses the uploaded resume into the "master" JSON (`resume_master.json`) and renders the XYZ-format PDF with `html_to_pdf`.
-- **`sara/match.py`** gives a local, keyword-based match score. Jobs from LinkedIn search have no description, so the score is title-only until `tailor.job_description` fetches the post.
+- **`sara/match.py`** gives a local, keyword-based match score. Jobs from LinkedIn search arrive without a description. `sara/enrich.py` runs after each ingest: it fetches full posts (`tailor.fetch_description`) for the best-scored new jobs, backs off once on HTTP 429, and then `tailor.store_description` re-scores and re-checks them. `desc_fetched` marks jobs already tried.
 - **`sara/tailor.py`** builds the per-application folder `data/applications/<Company>_<Title>_<id>/`.
   - The folder holds the resume, cover letter and `job.txt`.
   - `resume_for` rescores the job against its full description. At or above `tailor_threshold` (80) it copies the main XYZ resume; below that it calls `tailor()`.

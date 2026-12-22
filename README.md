@@ -20,6 +20,14 @@ to that job, and stops at the **Submit** button. You review the form and click S
   Edit it in the job window if you like.
 - Everything Sara writes avoids AI tells (no em dashes, no stock phrases like "leverage" or "I am writing to
   express"), and PDFs carry your name in their metadata, not the tool's.
+- Jobs you can't realistically get are hidden too (each check can be turned off under Search & sources):
+  - **Experience**: a post asking for more years than your profile has, plus a margin (default 1 year).
+    Internships and graduate roles are never hidden for this.
+  - **Visa sponsorship**: "we do not sponsor visas" for a country you can't already work in, when your
+    profile says you need sponsorship.
+  - **Language**: "fluent German required", or a post written in a language you don't list under Languages spoken.
+- After every daily fetch Sara downloads the full post for the most promising new jobs (slowly, stopping
+  if a site rate-limits it), so match scores and the checks above use the whole post, not only the title.
 - "Were you referred?" is answered No unless you name a referrer; "How did you hear about us?" defaults to LinkedIn.
 - Light and dark mode (button at the top right).
 - Each application gets its own tailored resume (PDF), using only facts from your resume.
@@ -68,7 +76,7 @@ You can change any of it later under **Profile** and **Search & sources**.
 | **Board** | A full-width job list with tabs: New (includes jobs you're applying to), Saved, Applied, Interview (includes offers), Rejected. Search, filter by source, match % and job type, and use each row's buttons to move a job; click a title for the description, notes, resume, cover letter and HR email. |
 | **Apply** | Opens the job in Sara's browser window and fills the form (LinkedIn jobs: see below). It clicks *Next/Continue* between steps (turn off in settings) but **never Submit**. The Submit button gets a green outline. When you click it, the job moves to *Applied*. |
 | **Questions** | Fields Sara can't answer are outlined in orange and listed under **Questions**. Answer once and Sara reuses the answer on every later form. Anything you type into such a field yourself is also saved when you submit. Consent and "I agree" boxes are always left for you. |
-| **Match %** | Local score from your resume's skills and the roles you fit. Senior titles count half for early-career profiles. Filter by 40/60/75%+. |
+| **Match %** | Local score from your resume's skills and the roles you fit, using the full job post (fetched after each daily run). Senior titles count half for early-career profiles. Filter by 40/60/75%+. |
 | **Resume per job** | Made when you press Apply (or "Tailor now" in the job window). If the job matches your resume 80% or more, your main XYZ resume is used as it is; below that Sara tailors one for the company and shows which job keywords it covers and which you lack. Saved with the cover letter and job post in `data/applications/<Company>_<Title>_<id>/`. |
 | **HR email** | After a job moves to Applied, Sara searches the post and the company's site (/careers, /contact, /about) for HR addresses, ranks hr@/careers@/talent@ first, and drafts the email. Nothing is sent until you click **Send**. |
 | **Job boards** | Directory of 20 boards (LinkedIn, Naukri, Indeed, foundit, Instahyre, Wellfound, ...): what Sara does with each, whether you're signed in in Sara's browser, jobs found / applied, and your own notes. "Sign in" opens the board in Sara's browser. |

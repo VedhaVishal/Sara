@@ -27,6 +27,11 @@ DEFAULT_SETTINGS: dict = {
     "title_must_match": True,           # for broad feeds, keep only titles containing a keyword
     "max_age_days": 15,                 # ignore postings older than this (15 at most)
     "include_internships": True,        # also fetch internships, paid and unpaid
+    "check_experience": True,           # hide jobs asking for more years than you have (+ experience_slack)
+    "experience_slack": 1,              # e.g. 0 years + 1 -> jobs asking 2+ years are hidden
+    "check_sponsorship": True,          # hide "no visa sponsorship" jobs when your profile says you need sponsorship
+    "check_language": True,             # hide jobs needing a language you don't list in your profile
+    "descriptions_per_run": 80,         # full job posts fetched after each daily run (better match scores)
     "hide_restricted": True,            # hide jobs that need a citizenship or security clearance you don't have
     "search_all_countries": True,       # search every country, a batch per day (all in ~15 days)
     "indeed_domain": "in.indeed.com",

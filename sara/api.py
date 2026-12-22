@@ -168,6 +168,8 @@ def put_settings(data: dict = Body(...)):
     saved = config.save_settings(data)
     if before.get("keywords") != saved.get("keywords"):
         threading.Thread(target=match.rescore_all, daemon=True).start()
+    if any(before.get(k) != saved.get(k) for k in ("check_experience", "experience_slack", "check_sponsorship", "check_language")):
+        threading.Thread(target=db.recheck_restrictions, daemon=True).start()
     return saved
 
 

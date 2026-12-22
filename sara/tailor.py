@@ -8,7 +8,7 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
-from . import ai, config, db
+from . import ai, config, db, match
 from . import profile as prof
 from . import resume
 from .sources.base import client
@@ -41,33 +41,55 @@ _locks: dict[int, threading.Lock] = {}
 _guard = threading.Lock()
 
 
+class RateLimited(Exception):
+    """The site answered 429: stop fetching from it for now."""
+
+
+def fetch_description(job: dict, use_firecrawl: bool = True) -> str:
+    """Download the posting text (LinkedIn guest API for LinkedIn jobs, the page itself otherwise)."""
+    with client() as c:
+        m = re.search(r"linkedin\.com/jobs/view/(?:[^/]*-)?(\d+)", job.get("url", ""))
+        if m:
+            r = c.get(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{m.group(1)}")
+            if r.status_code == 429:
+                raise RateLimited("linkedin")
+            soup = BeautifulSoup(r.text, "html.parser")
+            node = soup.select_one(".show-more-less-html__markup, .description__text")
+            text = node.get_text("\n", strip=True) if node else ""
+        else:
+            r = c.get(job.get("url") or job.get("apply_url"))
+            if r.status_code == 429:
+                raise RateLimited(job.get("source", ""))
+            soup = BeautifulSoup(r.text, "html.parser")
+            for t in soup(["script", "style", "nav", "header", "footer", "noscript", "svg", "form"]):
+                t.decompose()
+            node = soup.select_one("main, article, [class*='description'], [id*='description'], #content") or soup.body
+            text = node.get_text("\n", strip=True) if node else ""
+    if len(text) < 600 and use_firecrawl:         # JS-only page: let Firecrawl render it, if a key is saved
+        from .sources.extra import firecrawl_page
+        text = firecrawl_page(job.get("url") or job.get("apply_url")) or text
+    return re.sub(r"\n{3,}", "\n\n", text)[:15000]
+
+
+def store_description(job: dict, text: str, ctx: dict | None = None) -> dict:
+    """Save a fetched description, then re-check eligibility and the match score with it."""
+    from .restrict import for_profile
+    job = {**job, "description": text}
+    db.set_fields(job["id"], description=text, desc_fetched=db.now(),
+                  restricted=for_profile(f"{job['title']}\n{text}", job.get("location") or "", ctx),
+                  match_score=match.score_one(job))
+    return job
+
+
 def job_description(job: dict) -> str:
     """Return a usable description, fetching the posting page when the stored one is short."""
     desc = job.get("description") or ""
     if len(desc) >= 600:
         return desc
     try:
-        with client() as c:
-            m = re.search(r"linkedin\.com/jobs/view/(?:[^/]*-)?(\d+)", job.get("url", ""))
-            if m:
-                r = c.get(f"https://www.linkedin.com/jobs-guest/jobs/api/jobPosting/{m.group(1)}")
-                soup = BeautifulSoup(r.text, "html.parser")
-                node = soup.select_one(".show-more-less-html__markup, .description__text")
-                text = node.get_text("\n", strip=True) if node else ""
-            else:
-                r = c.get(job.get("url") or job.get("apply_url"))
-                soup = BeautifulSoup(r.text, "html.parser")
-                for t in soup(["script", "style", "nav", "header", "footer", "noscript", "svg", "form"]):
-                    t.decompose()
-                node = soup.select_one("main, article, [class*='description'], [id*='description'], #content") or soup.body
-                text = node.get_text("\n", strip=True) if node else ""
-        if len(text) < 600:                       # JS-only page: let Firecrawl render it, if a key is saved
-            from .sources.extra import firecrawl_page
-            text = firecrawl_page(job.get("url") or job.get("apply_url")) or text
-        text = re.sub(r"\n{3,}", "\n\n", text)[:15000]
+        text = fetch_description(job)
         if len(text) > len(desc):
-            from .restrict import for_profile
-            db.set_fields(job["id"], description=text, restricted=for_profile(f"{job['title']}\n{text}"))
+            store_description(job, text)
             return text
     except Exception:
         pass

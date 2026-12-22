@@ -101,7 +101,7 @@ CREATE TABLE IF NOT EXISTS outreach (
 );
 """
 _NEW_JOB_COLUMNS = {"match_score": "INTEGER DEFAULT 0", "tailored_resume": "TEXT DEFAULT ''", "tailored_at": "TEXT",
-                    "job_type": "TEXT DEFAULT 'job'", "paid": "TEXT DEFAULT ''", "restricted": "TEXT DEFAULT ''"}
+                    "job_type": "TEXT DEFAULT 'job'", "paid": "TEXT DEFAULT ''", "restricted": "TEXT DEFAULT ''", "desc_fetched": "TEXT DEFAULT ''"}
 
 
 def _migrate(conn) -> None:
@@ -134,10 +134,10 @@ def connect():
 
 def _recheck(conn) -> int:
     """Mark every stored job that needs a citizenship/clearance the person doesn't have."""
-    from .restrict import for_profile
-    n = 0
-    for r in conn.execute("SELECT id, title, description FROM jobs").fetchall():
-        why = for_profile(f"{r['title']}\n{r['description'] or ''}")
+    from .restrict import context, for_profile
+    ctx, n = context(), 0
+    for r in conn.execute("SELECT id, title, location, description FROM jobs").fetchall():
+        why = for_profile(f"{r['title']}\n{r['description'] or ''}", r["location"] or "", ctx)
         conn.execute("UPDATE jobs SET restricted = ? WHERE id = ?", (why, r["id"]))
         n += bool(why)
     return n
@@ -150,8 +150,8 @@ def recheck_restrictions() -> int:
 
 def insert_jobs(jobs: list[dict], source: str) -> int:
     """Insert new jobs; silently ignore any duplicate. Returns number inserted."""
-    from .restrict import for_profile
-    inserted = 0
+    from .restrict import context, for_profile
+    inserted, ctx = 0, context()
     with connect() as conn:
         for j in jobs:
             if not j.get("url") or not j.get("title"):
@@ -178,7 +178,7 @@ def insert_jobs(jobs: list[dict], source: str) -> int:
                     j.get("posted_at") or "",
                     now(),
                     *classify(j),
-                    for_profile(f"{j['title']}\n{j.get('description') or ''}"),
+                    for_profile(f"{j['title']}\n{j.get('description') or ''}", j.get("location") or "", ctx),
                 ),
             )
             inserted += cur.rowcount
@@ -269,7 +269,7 @@ def counts() -> dict:
 
 def set_fields(job_id: int, **fields) -> None:
     """Sara's own enrichment of a job (description, match score, tailored resume). Never title/company/url."""
-    allowed = {"description", "match_score", "tailored_resume", "tailored_at", "restricted"}
+    allowed = {"description", "match_score", "tailored_resume", "tailored_at", "restricted", "desc_fetched"}
     fields = {k: v for k, v in fields.items() if k in allowed}
     if not fields:
         return

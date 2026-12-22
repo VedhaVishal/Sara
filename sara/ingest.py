@@ -54,6 +54,11 @@ def main() -> None:
     summary = run(sys.argv[1:] or None)
     total = sum(s["new"] for s in summary.values())
     log.info("done: %d new jobs", total)
+    try:                                           # full posts for the best new jobs: real scores + eligibility
+        from . import enrich
+        enrich.run()
+    except Exception as e:
+        log.info("enrich failed: %s", e)
 
 
 if __name__ == "__main__":
