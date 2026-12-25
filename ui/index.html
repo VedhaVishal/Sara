@@ -106,6 +106,12 @@
         <p class="muted" style="margin:0 0 8px">If LinkedIn's Apply sends you to the company's own site, paste that page's link here and Sara fills it in its window.</p>
         <div class="row-btns" style="flex-wrap:nowrap"><input id="jd-company-url" type="url" placeholder="https://company.com/careers/apply/..."><button type="button" class="primary" id="jd-company-go">Fill it</button></div>
       </section>
+      <section class="panel" id="jd-ext" hidden>
+        <div class="panel-head"><strong>Apply with the Claude extension</strong></div>
+        <p class="muted">Copies the job, your details and the rules, then opens the job. Open Claude's side panel there, paste and send. You click Submit.</p>
+        <div class="row-btns"><button type="button" class="primary" id="jd-ext-go">Copy for Claude and open job</button><a id="jd-ext-resume" class="button" target="_blank">Resume PDF</a></div>
+        <p id="jd-ext-state" class="muted" role="status"></p>
+      </section>
       <section class="panel" id="jd-resume">
         <div class="panel-head"><strong>Tailored resume</strong><span id="jd-resume-state" class="muted"></span></div>
         <div id="jd-resume-body" class="muted"></div>

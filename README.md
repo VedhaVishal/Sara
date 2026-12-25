@@ -38,6 +38,13 @@ to that job, and stops at the **Submit** button. You review the form and click S
 - After you apply, Sara looks for a real HR email (job post + company website, never guessed) and drafts a
   short personal email with the tailored resume attached. You read it and click Send.
 
+## Applying with the Claude extension (default)
+
+Press **Apply** on a job, then **Copy for Claude and open job**. Open Claude's side panel on that page, paste and send.
+The text holds your details, saved answers, resume path, cover letter and the rules, including "never click Submit".
+Sara's safety harness does not watch the side panel, so set the extension to ask before acting and check the form
+before you submit. To have Sara fill forms in its own window instead, change it under **Search & sources**.
+
 ## Setup (Windows, once)
 
 ```powershell

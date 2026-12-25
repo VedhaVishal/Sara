@@ -75,6 +75,8 @@ def test_parse_linkedin():
 
 def test_api_profile_and_apply_queue(fake_profile):
     from sara import api
+    from sara import config
+    config.save_settings({"apply_with": "sara_window"})
 
     started = []
     api._ensure_agent = lambda: started.append(1)       # don't launch a real browser in tests

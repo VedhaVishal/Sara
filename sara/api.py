@@ -248,6 +248,8 @@ def apply(job_id: int):
     target = job.get("apply_url") or job["url"]
     if "linkedin.com" in target and config.load_settings().get("linkedin_apply_mode") == "claude_chrome":
         return {"queued": False, "opened_in": "claude_chrome"}     # Claude in Chrome picks it up from /api/chrome/queue
+    if config.load_settings().get("apply_with") == "claude_extension":
+        return {"queued": False, "opened_in": "extension"}       # the board shows the text to paste into the extension
     if _own_browser(target):
         import webbrowser
         webbrowser.open(target)                       # your normal browser: LinkedIn sees a person, not automation
@@ -259,6 +261,20 @@ def apply(job_id: int):
 
 def _own_browser(url: str) -> bool:
     return "linkedin.com" in (url or "") and config.load_settings().get("linkedin_own_browser", True)
+
+
+@app.get("/api/jobs/{job_id}/brief")
+def brief(job_id: int):
+    """The text to paste into the Claude browser extension for this job."""
+    from .apply import handoff
+    if not prof.is_onboarded():
+        raise HTTPException(400, "Finish your profile first: " + ", ".join(prof.missing_fields()))
+    if not db.get_job(job_id):
+        raise HTTPException(404)
+    try:
+        return handoff.for_job(job_id)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
 
 
 @app.post("/api/jobs/{job_id}/company-form")

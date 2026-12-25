@@ -77,6 +77,8 @@ def test_linkedin_opens_in_own_browser_and_company_form_is_filled(monkeypatch):
     import webbrowser
     from fastapi.testclient import TestClient
     from sara import api
+    from sara import config
+    config.save_settings({"apply_with": "sara_window"})
     opened = []
     monkeypatch.setattr(webbrowser, "open", lambda url: opened.append(url))
     monkeypatch.setattr(api, "_ensure_agent", lambda: None)
