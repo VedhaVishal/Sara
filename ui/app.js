@@ -239,7 +239,7 @@ function settingsHTML() {
     <label class="check full"><input type="checkbox" data-k="search_all_countries" ${s.search_all_countries ? 'checked' : ''}> Search every country <span class="hint">a batch a day, all ${SCRAPERS.countries_total || 'of them'} every ${SCRAPERS.cycle_days || 15} days${SCRAPERS.countries_today?.length ? ' · today: ' + esc(SCRAPERS.countries_today.join(', ')) : ''}</span></label>
     <label class="full">Countries to search most often on LinkedIn <span class="hint">comma-separated; your own country is always included</span><input data-k="preferred_countries" value="${list('preferred_countries')}"></label>
     <label class="check full"><input type="checkbox" data-k="title_must_match" ${s.title_must_match ? 'checked' : ''}> Only keep jobs whose title contains one of the keywords</label>
-    <label class="full">Who fills application forms<select data-k="apply_with"><option value="claude_extension" ${s.apply_with !== 'sara_window' ? 'selected' : ''}>Claude browser extension (paste Sara's text into it)</option><option value="sara_window" ${s.apply_with === 'sara_window' ? 'selected' : ''}>Sara's own browser window</option></select></label>
+    <label class="full">Who fills application forms<select data-k="apply_with"><option value="claude_code" ${!['claude_extension', 'sara_window'].includes(s.apply_with) ? 'selected' : ''}>Claude Code in your Chrome (automatic)</option><option value="claude_extension" ${s.apply_with === 'claude_extension' ? 'selected' : ''}>Claude browser extension (paste Sara's text into it)</option><option value="sara_window" ${s.apply_with === 'sara_window' ? 'selected' : ''}>Sara's own browser window</option></select></label>
     <label class="check full"><input type="checkbox" data-k="linkedin_own_browser" ${s.linkedin_own_browser ? 'checked' : ''}> Open LinkedIn in my normal browser (avoids LinkedIn's "I'm not a robot" checks)</label>
     <label class="full">LinkedIn applications are filled by <span class="hint">"Claude in Chrome" needs Claude Code with the Claude in Chrome extension, signed in to LinkedIn as you</span>
       <select data-k="linkedin_apply_mode"><option value="own_browser" ${s.linkedin_apply_mode !== 'claude_chrome' ? 'selected' : ''}>Me, in my browser</option><option value="claude_chrome" ${s.linkedin_apply_mode === 'claude_chrome' ? 'selected' : ''}>Claude in Chrome (stops before Submit)</option></select></label>
@@ -420,6 +420,8 @@ async function applyJob(id) {
     renderBoard();
     if (r.opened_in === 'extension') {
       openJob(id);
+    } else if (r.opened_in === 'claude_code') {
+      banner(r.already ? 'Claude is already working on this job: look for its terminal window.' : 'Claude opens a terminal window in about a minute and fills the form in your Chrome. Answer its questions there. You click Submit.');
     } else if (r.opened_in === 'claude_chrome') {
       banner('Queued for Claude in Chrome. In Claude Code, say: "apply to my Sara jobs in Chrome". Sara is making the resume and cover letter now.');
     } else if (r.opened_in === 'own_browser') {
@@ -471,6 +473,7 @@ $('#jd-tailor').onclick = async () => {
 function renderExtension(j) {
   $('#jd-ext').hidden = SETTINGS.apply_with !== 'claude_extension' || !['new', 'saved', 'applying'].includes(j.status);
   $('#jd-apply').hidden = SETTINGS.apply_with === 'claude_extension';
+  $('#jd-apply').textContent = SETTINGS.apply_with === 'claude_code' ? 'Apply with Claude' : 'Apply with Sara';
   $('#jd-ext-resume').href = `/api/jobs/${j.id}/resume`;
   $('#jd-ext-state').textContent = '';
 }
@@ -486,7 +489,7 @@ $('#jd-ext-go').onclick = async () => {
 };
 function renderCompanyForm(j) {
   const box = $('#jd-company');
-  box.hidden = !/linkedin\.com/.test(j.apply_url || j.url) || !SETTINGS.linkedin_own_browser || SETTINGS.apply_with === 'claude_extension';
+  box.hidden = !/linkedin\.com/.test(j.apply_url || j.url) || !SETTINGS.linkedin_own_browser || SETTINGS.apply_with !== 'sara_window';
   $('#jd-company-go').onclick = async () => {
     try {
       await api(`/api/jobs/${j.id}/company-form`, { method: 'POST', body: JSON.stringify({ url: $('#jd-company-url').value }) });

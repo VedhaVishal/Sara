@@ -242,6 +242,15 @@ def apply(job_id: int):
     if not db.get_job(job_id):
         raise HTTPException(404)
     job = db.get_job(job_id)
+    if config.load_settings().get("apply_with") == "claude_code":
+        from .apply import claude_code
+        if job["restricted"]:
+            raise HTTPException(409, f"Skip this job: it {job['restricted']}")
+        if not claude_code.available():
+            raise HTTPException(400, "Claude Code isn't installed. Install it and sign in, or pick another option "
+                                     "under Settings, Who fills application forms.")
+        db.update_job(job_id, status="applying")
+        return {"queued": False, "opened_in": "claude_code", "already": not claude_code.start(job_id)}
     db.update_job(job_id, status="applying")
     if config.load_settings().get("tailor_resume", True):
         threading.Thread(target=lambda: (_safe(tailor.resume_for, job_id), _safe(tailor.cover_for, job_id)), daemon=True).start()
@@ -262,7 +271,7 @@ def apply(job_id: int):
 def _own_browser(url: str) -> bool:
     """Open in your everyday browser (signed in, with the extension) rather than Sara's own blank window."""
     s = config.load_settings()
-    if s.get("apply_with") == "claude_extension":
+    if s.get("apply_with") in ("claude_code", "claude_extension"):
         return True
     return "linkedin.com" in (url or "") and s.get("linkedin_own_browser", True)
 

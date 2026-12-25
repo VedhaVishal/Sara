@@ -38,7 +38,16 @@ to that job, and stops at the **Submit** button. You review the form and click S
 - After you apply, Sara looks for a real HR email (job post + company website, never guessed) and drafts a
   short personal email with the tailored resume attached. You read it and click Send.
 
-## Applying with the Claude extension (default)
+## Applying with Claude Code in your Chrome (default)
+
+Press **Apply**. Sara makes the resume and cover letter, then opens a terminal running Claude Code, which fills the form
+in your own signed-in Chrome under Sara's safety harness and stops before Submit. Answer its questions in that terminal.
+You need Claude Code signed in and the Claude in Chrome extension connected to the same account. The first time, accept
+the folder-trust question and any site permission the extension asks for. Close the terminal when you're done.
+
+## Applying with the Claude extension (copy and paste)
+
+Pick it under Settings, **Who fills application forms**.
 
 Press **Apply** on a job, then **Copy for Claude and open job**. Open Claude's side panel on that page, paste and send.
 The text holds your details, saved answers, resume path, cover letter and the rules, including "never click Submit".

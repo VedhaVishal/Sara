@@ -35,6 +35,43 @@ def test_apply_hands_over_without_opening_anything(setup, url):
     assert any("Expected CTC" in w for w in b["warnings"])
 
 
+def test_apply_starts_claude_code_with_chrome(setup, monkeypatch):
+    from sara.apply import claude_code
+    spawned = []
+
+    class Proc:
+        def poll(self):
+            return None
+
+    class Now:
+        def __init__(self, target, args=(), daemon=None):
+            self.run = lambda: target(*args)
+
+        def start(self):
+            self.run()
+
+    monkeypatch.setattr(claude_code, "available", lambda: True)
+    monkeypatch.setattr(claude_code.threading, "Thread", Now)
+    monkeypatch.setattr(claude_code, "_spawn", lambda cmd: spawned.append(cmd) or Proc())
+    monkeypatch.setattr(claude_code.tailor, "resume_for", lambda jid: None)
+    monkeypatch.setattr(claude_code.tailor, "cover_for", lambda jid: ("", None))
+    config.save_settings({"apply_with": "claude_code"})
+    jid = add("CodeCo", "https://jobs.lever.co/codeco/1")
+
+    assert setup.post(f"/api/jobs/{jid}/apply").json() == {"queued": False, "opened_in": "claude_code", "already": False}
+    assert setup.post(f"/api/jobs/{jid}/apply").json()["already"]
+    cmd = spawned[0]
+    assert len(spawned) == 1 and "--chrome" in cmd and "--dangerously-skip-permissions" not in cmd
+    assert "codeco" not in " ".join(cmd).lower()          # job text is untrusted: it goes in the file, not the command
+    assert cmd[cmd.index("--tools") + 1] == "Read,ToolSearch"
+    assert not any("javascript" in c for c in cmd)
+    text = (config.DATA / "claude" / f"job-{jid}.md").read_text(encoding="utf-8")
+    assert "jobs.lever.co/codeco/1" in text and "NEVER click Submit" in text
+
+    db.set_fields(jid, restricted="needs EU citizenship")
+    assert setup.post(f"/api/jobs/{jid}/apply").status_code == 409
+
+
 def test_restricted_job_is_refused(setup):
     jid = add("NoCo", "https://jobs.lever.co/noco/1")
     db.set_fields(jid, restricted="needs EU citizenship")
