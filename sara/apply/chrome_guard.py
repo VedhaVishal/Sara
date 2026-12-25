@@ -50,7 +50,8 @@ def save(session: str, state: dict) -> None:
 
 
 def tab_of(state: dict, tab_id) -> dict:
-    return state["tabs"].setdefault(str(tab_id), {"url": "", "refs": {}, "focus": None, "filled": False, "account": False, "next": 0})
+    return state["tabs"].setdefault(str(tab_id), {"url": "", "refs": {}, "focus": None, "filled": False, "account": False, "next": 0,
+                                                  "read": False, "form": False})
 
 
 def applicant() -> list[str]:
@@ -66,7 +67,7 @@ def _need_ref(tab: dict, ref) -> dict:
     if not ref:
         raise Deny("Click by ref, not by coordinates: run read_page (or find) on this tab and use the element's ref.")
     el = tab["refs"].get(ref)
-    if not el:
+    if not el or el["role"] == "conflict":
         raise Deny(f"{ref} is unknown or out of date. Run read_page (or find) on this tab again, then retry.")
     return el
 
@@ -91,19 +92,25 @@ def _field_ok(el: dict) -> None:
 
 
 def _click(tab: dict, inp: dict) -> None:
+    if inp.get("coordinate"):
+        raise Deny("Click by ref only, without coordinates.")
     el = _need_ref(tab, inp.get("ref"))
+    kind = guard.button_kind(el["label"])
+    if el["type"] in ("submit", "image") and kind not in ("next", "opener"):
+        raise Deny(f'"{el["label"][:60]}" submits the form, so it is for the applicant to click. Tell them what is ready.')
     if el["role"] in FIELDS:
         _may_fill(tab)
         _field_ok(el)
         tab["focus"] = inp["ref"] if el["role"] not in ("radio", "checkbox", "option") else None
         return
-    kind = guard.button_kind(el["label"])
     if not el["label"].strip():
         raise Deny("This element has no label, so it can't be checked. Ask the applicant to click it.")
-    if kind == "submit" or (el["type"] == "submit" and kind == "other"):
+    if kind == "submit":
         raise Deny(f'"{el["label"][:60]}" is for the applicant to click. Stop here and tell them what is ready.')
-    if kind == "apply" and tab["filled"]:
-        raise Deny("After filling a form, Apply is the final submit. Stop here and tell the applicant it's ready.")
+    if kind == "apply" and not tab["read"]:
+        raise Deny("Run read_page first: Apply opens the form on a job page, but submits it on a form page.")
+    if kind == "apply" and (tab["filled"] or tab["form"]):
+        raise Deny("On a page with a form, Apply is the final submit. Stop here and tell the applicant it's ready.")
     if kind == "opener" or kind == "next":
         _may_fill(tab)
     if kind == "next":
@@ -111,7 +118,7 @@ def _click(tab: dict, inp: dict) -> None:
         if tab["next"] > guard.MAX_NEXT:
             raise Deny(f"More than {guard.MAX_NEXT} steps on one application: something is wrong. Stop and tell the applicant.")
     # The page may change now, and the same element can turn from Next into Submit: read again before the next click.
-    tab["refs"], tab["focus"] = {}, None
+    tab.update(refs={}, focus=None, read=False, form=False)
 
 
 def _computer(tab: dict, inp: dict) -> None:
@@ -163,7 +170,7 @@ def check(state: dict, tool: str, inp: dict) -> None:
         url = str(inp.get("url") or "").strip()
         if re.match(r"(?!https?:)[a-z][a-z0-9+.-]*:", url, re.I) and not re.match(r"[\w.-]+:\d+", url):
             raise Deny("Only http(s) pages can be opened.")
-        tab.update(url="", refs={}, focus=None, account=False, filled=False, next=0)
+        tab.update(url="", refs={}, focus=None, account=False, filled=False, next=0, read=False, form=False)
     elif tool == "computer":
         _computer(tab, inp)
         if inp.get("action") == "type":
@@ -195,7 +202,7 @@ def learn(state: dict, tool: str, inp: dict, text: str) -> None:
     for tid, url in re.findall(r'tabId (\d+): ".*" \("(.*?)"\)', context):
         tab = tab_of(state, tid)
         if guard.host_of(url) != guard.host_of(tab["url"]):
-            tab.update(refs={}, focus=None, account=False)
+            tab.update(refs={}, focus=None, account=False, read=False, form=False)
         tab["url"] = url
     if tool not in ("read_page", "find"):
         return                                           # refs inside a batch are not learnt: read on its own, then act
@@ -220,6 +227,11 @@ def learn(state: dict, tool: str, inp: dict, text: str) -> None:
         tab["refs"][ref] = el
         if names and role.lower() in ("image", "img", "button", "link") and _is_applicant(label, names):
             tab["account"] = True
+    if tool == "read_page":
+        els = tab["refs"].values()
+        boxes = [e for e in els if e["role"] in ("textbox", "textarea", "input", "select", "combobox", "listbox", "spinbutton")
+                 and e["type"] not in ("submit", "button", "image", "search") and "search" not in e["label"].lower()]
+        tab.update(read=True, form=len(boxes) >= 2 or any(e["type"] == "file" for e in els))
 
 
 def _is_applicant(label: str, names: list[str]) -> bool:

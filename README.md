@@ -121,8 +121,7 @@ Search & sources), your main XYZ resume is used as it is; below that Sara tailor
 
 ### The safety harness
 
-Both browser agents run inside rules written in code (`sara/apply/guard.py`), so a misleading page or a mistake
-can't get past them:
+Both browser agents run inside rules written in code (`sara/apply/guard.py`), not just in instructions to the AI:
 
 | Rule | Why |
 |---|---|
@@ -133,6 +132,9 @@ can't get past them:
 | Only your own click on Submit marks a job Applied | Page scripts can press buttons too |
 | Claude in Chrome: every browser action is checked first by a hook; no scripts, no Enter key, no blind clicks, uploads only from `data/applications`, and LinkedIn must show your name | Instructions alone can be forgotten; a hook can't |
 | Every action is logged in `data/logs/actions-<date>.jsonl` (field names, never what was typed) | You can see exactly what was done |
+
+It isn't perfect: buttons are judged by their text, so a site whose final button only says "Continue" could still be
+sent. Keep an eye on the window while it works.
 
 If the hook is missing or broken, calls are blocked and Sara won't hand out the application details. It runs only when
 Claude Code is opened in the Sara folder and you've trusted that folder.

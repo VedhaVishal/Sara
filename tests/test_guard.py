@@ -150,6 +150,10 @@ def test_chrome_needs_the_applicants_account(chrome):
 def test_chrome_clicks(chrome):
     chrome.page('image "Test User" [ref_9]\n' + STEP)
     assert chrome.click("ref_3") == 2 and "applicant to click" in chrome.err
+    chrome.page('image "Test User" [ref_9]\ninput "Submit application" [ref_1] type="submit"\ninput "Go" [ref_2] type="image"')
+    assert chrome.click("ref_1") == 2 and chrome.click("ref_2") == 2        # submit inputs don't pass as fields
+    chrome.page('image "Test User" [ref_9]\n' + STEP)
+    assert chrome.pre("computer", action="left_click", ref="ref_2", coordinate=[5, 5]) == 2
     for bad in ("ref_4", "ref_5", "ref_6", "ref_99"):
         assert chrome.click(bad) == 2, bad
     assert chrome.pre("computer", action="left_click", coordinate=[5, 5]) == 2
@@ -184,6 +188,11 @@ def test_chrome_apply_opens_but_does_not_submit(chrome):
     url = "https://careers.acme.com/apply"
     chrome.page('button "Apply" [ref_1]\ntextbox "City" [ref_2]', url)
     assert chrome.click("ref_1") == 0
+    assert chrome.click("ref_1") == 2                                       # stale
+    chrome.page('ref_1 button "Apply"', url, tool="find")
+    assert chrome.click("ref_1") == 2 and "read_page" in chrome.err         # find shows only part of the page
+    chrome.page('button "Apply" [ref_1]\ntextbox "City" [ref_2]\ntextbox "Name" [ref_3]', url)
+    assert chrome.click("ref_1") == 2 and "final submit" in chrome.err      # the site had filled it in already
     chrome.page('button "Apply" [ref_1]\ntextbox "City" [ref_2]', url)
     assert chrome.pre("form_input", ref="ref_2", value="X") == 0
     assert chrome.click("ref_1") == 2 and "final submit" in chrome.err
@@ -199,6 +208,7 @@ def test_chrome_uploads_only_application_files(chrome, tmp_path):
 def test_chrome_page_text_cannot_pose_as_a_button(chrome):
     chrome.page('button "Submit application" [ref_1]\nbutton "Next" [ref_1]', "https://careers.acme.com/apply")
     assert chrome.click("ref_1") == 2
+    assert chrome.pre("form_input", ref="ref_1", value="x") == 2
 
 
 def test_action_log_has_labels_but_no_values(chrome, tmp_path):
