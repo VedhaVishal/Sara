@@ -46,12 +46,17 @@ def run(only: list[str] | None = None) -> dict:
 
 def main() -> None:
     config.ensure_dirs()
-    logging.basicConfig(
-        level=logging.INFO, format="%(asctime)s %(message)s",
-        handlers=[logging.StreamHandler(), logging.FileHandler(config.LOG_DIR / "ingest.log", encoding="utf-8")],
-    )
+    handlers = [logging.FileHandler(config.LOG_DIR / "ingest.log", encoding="utf-8")]
+    if sys.stderr:                                 # the scheduled run uses pythonw: no console to write to
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=handlers)
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    summary = run(sys.argv[1:] or None)
+    log.info("start")
+    try:
+        summary = run(sys.argv[1:] or None)
+    except Exception:                              # hidden run: the log is the only place to see a crash
+        log.exception("fetch failed")
+        raise
     total = sum(s["new"] for s in summary.values())
     log.info("done: %d new jobs", total)
     try:                                           # full posts for the best new jobs: real scores + eligibility

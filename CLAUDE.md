@@ -11,7 +11,7 @@ The repo is public and gets cloned for other people. Nothing about the current u
 ```powershell
 powershell -ExecutionPolicy Bypass -File setup.ps1    # once: venv, requirements, Playwright Chromium
 .\.venv\Scripts\python -m sara                        # API + UI on http://127.0.0.1:5070 (also start.bat)
-.\.venv\Scripts\python -m sara.ingest                 # fetch from all enabled sources (run_ingest.bat; Task Scheduler)
+.\.venv\Scripts\python -m sara.ingest                 # fetch from all enabled sources (run_ingest.bat by hand; Task Scheduler runs it hidden with pythonw)
 .\.venv\Scripts\python -m sara.ingest linkedin lever  # only these sources
 .\.venv\Scripts\python -m sara.apply.agent --url <application link>
 .\.venv\Scripts\python -m pytest -q                   # all tests

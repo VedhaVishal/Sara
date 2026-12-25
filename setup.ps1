@@ -32,9 +32,10 @@ $venvPy = "$Root\.venv\Scripts\python.exe"
 
 # 3. Daily job fetch (Windows Task Scheduler). Runs missed fetches when the laptop wakes up.
 if (-not $NoSchedule) {
-    $action = New-ScheduledTaskAction -Execute "$Root\run_ingest.bat" -WorkingDirectory $Root
+    # pythonw has no window, so the fetch can't be cut off by closing one.
+    $action = New-ScheduledTaskAction -Execute "$Root\.venv\Scripts\pythonw.exe" -Argument "-m sara.ingest" -WorkingDirectory $Root
     $trigger = New-ScheduledTaskTrigger -Daily -At $Time
-    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -ExecutionTimeLimit (New-TimeSpan -Hours 1)
+    $settings = New-ScheduledTaskSettingsSet -StartWhenAvailable -RunOnlyIfNetworkAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1)
     Register-ScheduledTask -TaskName "Sara Daily Job Fetch" -Action $action -Trigger $trigger -Settings $settings `
         -Description "Fetch new job postings for Sara (duplicates are skipped)" -Force | Out-Null
     Write-Host "Scheduled daily fetch at $Time (task: 'Sara Daily Job Fetch')." -ForegroundColor Green

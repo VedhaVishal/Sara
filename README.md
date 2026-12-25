@@ -71,7 +71,7 @@ You can change any of it later under **Profile** and **Search & sources**.
 
 | Part | What it does |
 |---|---|
-| **Daily fetch** (`run_ingest.bat` / `python -m sara.ingest`) | Pulls jobs from every enabled source. Each source runs on its own, so a blocked site never stops the others. |
+| **Daily fetch** (scheduled, hidden / `run_ingest.bat` / `python -m sara.ingest`) | Pulls jobs from every enabled source. Each source runs on its own, so a blocked site never stops the others. |
 | **No duplicates** | A job already stored (same link without tracking parameters, or same company + title + location from another site) is skipped and **never updated**. Your statuses and notes stay as they are. |
 | **Board** | A full-width job list with tabs: New (includes jobs you're applying to), Saved, Applied, Interview (includes offers), Rejected. Search, filter by source, match % and job type, and use each row's buttons to move a job; click a title for the description, notes, resume, cover letter and HR email. |
 | **Apply** | Opens the job in Sara's browser window and fills the form (LinkedIn jobs: see below). It clicks *Next/Continue* between steps (turn off in settings) but **never Submit**. The Submit button gets a green outline. When you click it, the job moves to *Applied*. |
