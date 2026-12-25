@@ -11,10 +11,11 @@ import re
 import time
 from urllib.parse import quote, quote_plus
 
+import httpx
 from bs4 import BeautifulSoup
 
 from .base import UA, Partial, client, keep, max_age, relative_to_iso, to_iso
-from .countries import INDEED, search_locations
+from .countries import INDEED, LinkedInPlan, search_locations
 
 
 def _pause(a: float = 1.5, b: float = 3.5) -> None:
@@ -49,49 +50,72 @@ def intern_query(settings: dict) -> str:
     return " OR ".join(core[:6]) or "software"
 
 
+LINKEDIN_URL = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
+LINKEDIN_PAGE = 10                                 # results per request
+
+
 def linkedin(settings: dict) -> list[dict]:
     out, seen = [], set()
     days = max_age(settings)
-    own = {l.lower() for l in settings.get("locations", []) if l.strip()}
-    searches = []                                  # (keywords, location, pages, internship?)
-    for loc in search_locations(settings):
-        pages = (0, 25, 50) if loc.lower() in own else (0,)
-        for g in role_groups(settings):
-            searches.append((g, loc, pages, False))
-        if settings.get("include_internships", True):
-            searches.append((intern_query(settings), loc, (0,), True))
-    with client() as c:
-        for kw, loc, pages, intern in searches:
-            remote = loc.lower() == "remote"
-            for start in pages:
-                params = {"keywords": kw, "location": "Worldwide" if remote or not loc else loc,
-                          "f_TPR": f"r{days * 86400}", "start": start}
-                if remote:
-                    params["f_WT"] = "2"
+    own = [l for l in settings.get("locations", []) if l.strip()]
+    plan = LinkedInPlan(settings) if settings.get("search_all_countries", True) else None
+    interns = [(intern_query(settings), True)] if settings.get("include_internships", True) else []
+    close = [(g, False) for g in role_groups(settings)] + interns             # a few titles per search
+    broad = [(g, False) for g in role_groups(settings, 15)] + interns         # fewer requests, more countries
+
+    def search(c, kw: str, loc: str, pages: int, intern: bool, days: int = days) -> None:
+        remote = loc.lower() == "remote"
+        for n in range(pages):
+            params = {"keywords": kw, "location": "Worldwide" if remote or not loc else loc,
+                      "f_TPR": f"r{days * 86400}", "start": n * LINKEDIN_PAGE}
+            if remote:
+                params["f_WT"] = "2"
+            if intern:
+                params["f_E"] = "1"                # experience level: internship
+            r = c.get(LINKEDIN_URL, params=params)
+            if r.status_code in (429, 999):        # slow down once, then give up for today
+                time.sleep(random.uniform(60, 90))
+                r = c.get(LINKEDIN_URL, params=params)
+            if r.status_code in (429, 999):
+                raise Partial(out, f"LinkedIn rate-limited (HTTP {r.status_code}); kept {len(out)} jobs found before that")
+            if "authwall" in str(r.url) or "/login" in str(r.url):
+                raise Partial(out, f"LinkedIn asked for a sign-in; kept {len(out)} jobs found before that")
+            cards = parse_linkedin(r.text) if r.status_code == 200 else []
+            for job in cards:
+                if job["external_id"] in seen:
+                    continue
+                seen.add(job["external_id"])
+                job["remote"] = remote or "remote" in job["location"].lower()
                 if intern:
-                    params["f_E"] = "1"            # experience level: internship
-                url = "https://www.linkedin.com/jobs-guest/jobs/api/seeMoreJobPostings/search"
-                r = c.get(url, params=params)
-                if r.status_code in (429, 999):          # slow down once, then give up for today
-                    time.sleep(random.uniform(60, 90))
-                    r = c.get(url, params=params)
-                if r.status_code in (429, 999):
-                    raise Partial(out, f"LinkedIn rate-limited (HTTP {r.status_code}); kept {len(out)} jobs found before that")
-                if r.status_code != 200 or not r.text.strip():
-                    break
-                cards = parse_linkedin(r.text)
-                if not cards:
-                    break
-                for job in cards:
-                    if job["external_id"] in seen:
-                        continue
-                    seen.add(job["external_id"])
-                    job["remote"] = remote or "remote" in job["location"].lower()
-                    if intern:
-                        job["job_type"] = "internship"
-                    if keep(job, settings, check_location=False, server_filtered=True):
-                        out.append(job)
-                _pause()
+                    job["job_type"] = "internship"
+                if keep(job, settings, check_location=False, server_filtered=True):
+                    out.append(job)
+            _pause()
+            if len(cards) < LINKEDIN_PAGE:
+                break
+
+    try:
+        with client() as c:
+            for loc in own or ([] if plan else [""]):
+                for kw, intern in close:
+                    search(c, kw, loc, 1 if intern else 3, intern)
+            for country in plan.countries() if plan else []:
+                if country.lower() in {l.lower() for l in own}:
+                    continue
+                searches = close if country in plan.preferred else broad
+                before = plan.searched(country)
+                todo = [s for s in searches if f"{s[1]}:{s[0]}" not in before]
+                for i, (kw, intern) in enumerate(todo):
+                    pages = 2 if country in plan.preferred and not intern else 1
+                    search(c, kw, country, pages, intern, plan.window(country, days))
+                    plan.mark(country, f"{intern}:{kw}", last=i == len(todo) - 1)
+                if not todo:
+                    plan.mark(country, "", last=True)
+    except httpx.HTTPError as e:
+        raise Partial(out, f"LinkedIn connection failed ({type(e).__name__}); kept {len(out)} jobs found before that") from e
+    finally:
+        if plan:
+            plan.save()
     return out
 
 

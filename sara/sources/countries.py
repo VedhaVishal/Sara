@@ -68,6 +68,9 @@ ISO2 = {
 }
 
 CYCLE_DAYS = 15
+BIG_MARKETS = COUNTRIES[:COUNTRIES.index("Peru") + 1]
+_ALIASES = {"usa": "United States", "us": "United States", "america": "United States", "uk": "United Kingdom",
+            "england": "United Kingdom", "uae": "United Arab Emirates", "korea": "South Korea"}
 
 
 def batch_size() -> int:
@@ -95,6 +98,81 @@ def todays_countries(today: date | None = None) -> list[str]:
         config.ensure_dirs()
         _path().write_text(json.dumps({"day": today_s, "start": start}), encoding="utf-8")
     return [COUNTRIES[(start + i) % len(COUNTRIES)] for i in range(n)]
+
+
+def _canonical(name: str) -> str:
+    n = " ".join(name.split())
+    known = {c.lower(): c for c in COUNTRIES}
+    return known.get(n.lower()) or _ALIASES.get(n.lower().replace(".", "")) or n
+
+
+def preferred_countries(settings: dict) -> list[str]:
+    """The person's own country, then the ones they asked to have searched most often."""
+    from .. import profile as prof
+    home = prof.load().get("address", {}).get("country") or ""
+    return list(dict.fromkeys(_canonical(c) for c in [home, *settings.get("preferred_countries", [])] if c.strip()))
+
+
+class LinkedInPlan:
+    """Which countries LinkedIn should search next.
+
+    LinkedIn cuts Sara off after a varying number of requests, so a fixed daily batch would lose whatever
+    came after the cut. Here a country counts as searched only once all its searches went through; until
+    then it stays due, and the searches that did go through aren't repeated.
+    """
+
+    def __init__(self, settings: dict, today: date | None = None):
+        self.today = today or date.today()
+        self.preferred = preferred_countries(settings)
+        self.path = config.DATA / "linkedin_rotation.json"
+        try:
+            state = json.loads(self.path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            state = {}
+        self.since = state.get("since") or self.today.isoformat()
+        self.done: dict[str, str] = state.get("done", {})
+        self.partial: dict[str, dict] = state.get("partial", {})
+
+    def _age(self, day: str) -> int:
+        return (self.today - date.fromisoformat(day)).days
+
+    def countries(self) -> list[str]:
+        """Due countries, most overdue first: two preferred ones, then one other, and so on."""
+        def wait(c):                                # never searched: counts as due since the first run
+            return self._age(self.done[c]) if c in self.done else self._age(self.since) + CYCLE_DAYS
+
+        fav = [c for c in self.preferred if c not in self.done or self._age(self.done[c]) >= 1]
+        fav = fav[:1] + sorted(fav[1:], key=wait, reverse=True)
+        interval = {c: 7 if c in BIG_MARKETS else CYCLE_DAYS for c in COUNTRIES if c not in self.preferred}
+        rest = [c for c in interval if wait(c) >= interval[c]]
+        rest.sort(key=lambda c: (c not in self.partial, -wait(c) / interval[c]))
+        rest = rest[:batch_size()]
+        out = []
+        while fav or rest:
+            out += fav[:2] + rest[:1]
+            fav, rest = fav[2:], rest[1:]
+        return out
+
+    def window(self, country: str, days: int) -> int:
+        """Only ask for jobs posted since the last full search (plus a day), or the same top results come back."""
+        return min(days, self._age(self.done[country]) + 1) if country in self.done else days
+
+    def searched(self, country: str) -> list[str]:
+        """Searches of this country that already went through in the last few days."""
+        p = self.partial.get(country)
+        return p["searches"] if p and self._age(p["day"]) <= 3 else []
+
+    def mark(self, country: str, search: str, last: bool) -> None:
+        if last:
+            self.done[country] = self.today.isoformat()
+            self.partial.pop(country, None)
+        else:
+            self.partial[country] = {"day": self.today.isoformat(), "searches": [*self.searched(country), search]}
+
+    def save(self) -> None:
+        config.ensure_dirs()
+        self.path.write_text(json.dumps({"since": self.since, "done": self.done, "partial": self.partial}, indent=1),
+                             encoding="utf-8")
 
 
 def search_locations(settings: dict) -> list[str]:

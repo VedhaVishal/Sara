@@ -33,7 +33,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1    # once: venv, requirements
   - `apis.py` covers the ATS APIs and public feeds. `browser.py` covers LinkedIn guest search, Naukri and Indeed. `extra.py` covers Internshala, Firecrawl and Apify.
   - Company boards ship as defaults in `config.py`; `_boards` fetches each one on its own, so a dead board only shows as a `Partial` error.
   - `base.py` holds freshness: `MAX_AGE_DAYS = 15` and `too_old`, which drops unknown dates unless the site already filtered by date.
-  - `countries.py` rotates through a daily batch of countries, with state in `data/rotation.json`.
+  - `countries.py` rotates through a daily batch of countries, with state in `data/rotation.json`. LinkedIn uses `LinkedInPlan` instead (`data/linkedin_rotation.json`): preferred countries first, then the most overdue; a country is done only when all its searches went through.
   - `ingest.py` runs each source on its own, so one failure or block never stops the others.
 - **Classification on insert**: `classify` sets job_type and paid/unpaid. `restrict.check` returns why the person can't get a job (citizenship/clearance, no visa sponsorship, a required language, too many years of experience), or ''. The reason goes in the `restricted` column, and `list_jobs` hides those jobs. `restrict.context()` loads the profile and settings once per batch. Changing nationality or the check settings triggers `db.recheck_restrictions()`.
 - **`sara/profile.py`**: `data/profile/profile.json` holds the profile. Also here: `REQUIRED` fields for onboarding, the answer bank, and pending questions.

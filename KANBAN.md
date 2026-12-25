@@ -37,6 +37,7 @@ Last updated: 2026-12-21 (milestone 2)
 - [x] Claude in Chrome mode: /api/chrome/queue, /api/chrome/packet, /api/form/answer, /api/chrome/done + bundled skill with account check
 - [x] Board is a full-width list with status tabs (New incl. applying, Saved, Applied, Interview incl. offer, Rejected)
 - [x] Safety harness around both browser agents (guard.py, Chrome hook, action log); ~50 robotics company boards by default
+- [x] LinkedIn: preferred countries first, cut-off countries resumed next run, 2 requests per other country, 10-result paging, repeat visits ask only for newer posts
 
 ## To do / ideas
 - [ ] Try Apply on real Greenhouse, Lever, Ashby and LinkedIn Easy Apply forms; tune field rules from what turns up
@@ -47,7 +48,6 @@ Last updated: 2026-12-21 (milestone 2)
 - [ ] Try the Claude-in-Chrome skill (with the harness hook) end to end on the applicant's own LinkedIn session
 - [ ] LinkedIn jobs have no description at fetch time, so citizenship rules there are only caught when the job is opened or applied to
 - [ ] Try Firecrawl and Apify with real keys; confirm actor field names on a real run
-- [ ] LinkedIn rate-limits after ~4 countries: countries cut short today aren't retried until their next turn
 - [ ] Mark replies (Gmail inbox read) to move cards to Interview
 - [ ] Optional: encrypt `data/profile` at rest (Windows DPAPI)
 - [ ] Find Greenhouse/Lever/Ashby board names automatically from company names

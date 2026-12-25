@@ -34,6 +34,7 @@ DEFAULT_SETTINGS: dict = {
     "descriptions_per_run": 80,         # full job posts fetched after each daily run (better match scores)
     "hide_restricted": True,            # hide jobs that need a citizenship or security clearance you don't have
     "search_all_countries": True,       # search every country, a batch per day (all in ~15 days)
+    "preferred_countries": [],          # searched first on LinkedIn, daily if it allows; your own country is always included
     "indeed_domain": "in.indeed.com",
     # Company career boards (public ATS APIs). Robotics, drones, space and automation companies to start with;
     # only titles matching your keywords are kept. Edit the lists in Settings.

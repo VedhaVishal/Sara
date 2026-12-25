@@ -11,7 +11,9 @@ to that job, and stops at the **Submit** button. You review the form and click S
   (anything you applied to stays).
 - **Internships too**, paid and unpaid (Internshala, LinkedIn, Indeed), with a filter for each.
 - **Every country**: each day searches your own locations plus the next batch of ~13 countries,
-  so all 195 come round every 15 days without getting blocked.
+  so all 195 come round every 15 days. LinkedIn limits how much Sara can search, so there it searches your
+  own country and the ones you pick in Settings first, then the most overdue others, and picks up
+  the next day where it was cut off. How often a country comes round on LinkedIn depends on that limit.
 - Optional **Firecrawl** and **Apify** keys add hosted scrapers for sites that block Sara's own browser.
 - Jobs that need a citizenship you don't hold (e.g. "must hold EU or NATO citizenship") or a security
   clearance are hidden, based on the citizenship in your profile. If a form only reveals it while applying,
