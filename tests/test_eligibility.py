@@ -29,6 +29,14 @@ def test_years_asked_without_a_number():
     assert years_required("several years of experience with C++. 1 year with Docker experience") == 1
 
 
+def test_senior_titles_without_a_description():
+    assert c("Sr. Java Developer") == "senior role"
+    assert c("Lead Robotics Engineer\nJoin us.") == "senior role"
+    assert c("Member of Technical Staff") == ""
+    assert c("Software Engineer\nWork with senior engineers.") == ""
+    assert c("Senior Engineer", years=4) == ""
+
+
 def test_experience_filter():
     assert c("Controls Engineer\n3+ years of experience in control systems") == "asks for 3+ years' experience"
     assert c("Controls Engineer\n1-2 years of experience") == ""                     # within the 1-year margin

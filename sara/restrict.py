@@ -191,6 +191,10 @@ def language_block(text: str, spoken: set[str]) -> str:
 
 # ---------------- all checks, for the person in the profile ----------------
 
+# a senior title says enough when the post itself couldn't be read
+_SENIOR_TITLE = re.compile(r"\b(senior|sr|lead|principal|(?<!technical )staff|manager|director|head of|architect|vp)\b", re.I)
+
+
 def context() -> dict:
     """Everything the checks need from the profile and settings (load once per batch)."""
     from . import config
@@ -226,10 +230,13 @@ def check(text: str, location: str = "", ctx: dict | None = None) -> str:
         lang = language_block(text, ctx["spoken"])
         if lang:
             return f"needs {lang.title()}"
-    if ctx["check_experience"] and not _EARLY_TITLE.search(text.split("\n", 1)[0]):
+    title = text.split("\n", 1)[0]
+    if ctx["check_experience"] and not _EARLY_TITLE.search(title):
         n = years_required(text)
         if n is not None and n > ctx["years"] + ctx["slack"]:
             return f"asks for {n}+ years' experience"
+        if ctx["years"] + ctx["slack"] < 3 and _SENIOR_TITLE.search(title):
+            return "senior role"
     return ""
 
 
