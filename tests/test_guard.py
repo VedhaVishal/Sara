@@ -161,6 +161,27 @@ def test_chrome_clicks(chrome):
     assert chrome.click("ref_2") == 2 and "again" in chrome.err            # Next may have become Submit: read first
 
 
+def test_chrome_asks_before_submit_only_when_sara_allows_it(chrome, monkeypatch):
+    page = 'image "Test User" [ref_9]\n' + STEP + '\nbutton "Pay now" [ref_8] type="submit"'
+    chrome.page(page)
+    assert chrome.click("ref_3") == 2                                       # off unless Sara's session turns it on
+    monkeypatch.setenv("SARA_CONFIRM_SUBMIT", "1")
+    chrome.page(page)
+    assert chrome.pre("browser_batch", actions=[{"name": "computer", "input": {"tabId": 1, "action": "left_click", "ref": "ref_3"}}]) == 2
+    chrome.page(page)
+    assert chrome.pre("computer", action="double_click", ref="ref_3") == 2
+    chrome.page(page)
+    assert chrome.click("ref_8") == 2                                       # never payments, accounts and the like
+    chrome.page(page)
+    chrome.mp.setattr(sys, "stdin", type("S", (), {"buffer": io.BytesIO(json.dumps(
+        {"hook_event_name": "PreToolUse", "session_id": "t1", "tool_name": cg.PREFIX + "computer",
+         "tool_input": {"tabId": 1, "action": "left_click", "ref": "ref_3"}}).encode())}))
+    assert cg.main() == 0
+    out = json.loads(chrome.cap.readouterr().out)["hookSpecificOutput"]
+    assert out["permissionDecision"] == "ask" and "Submit application" in out["permissionDecisionReason"]
+    assert chrome.click("ref_3") == 2                                       # the approval was for that one click
+
+
 def test_chrome_keyboard_script_and_urls(chrome):
     chrome.page('image "Test User" [ref_9]\n' + STEP)
     assert chrome.pre("computer", action="type", text="Paris") == 2         # nothing focused

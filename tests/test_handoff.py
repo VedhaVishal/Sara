@@ -66,7 +66,8 @@ def test_apply_starts_claude_code_with_chrome(setup, monkeypatch):
     assert cmd[cmd.index("--tools") + 1] == "Read,ToolSearch"
     assert not any("javascript" in c for c in cmd)
     text = (config.DATA / "claude" / f"job-{jid}.md").read_text(encoding="utf-8")
-    assert "jobs.lever.co/codeco/1" in text and "NEVER click Submit" in text
+    assert "jobs.lever.co/codeco/1" in text and "approve that click" in text and "NEVER click Submit" not in text
+    assert "Before typing" in text
 
     assert setup.get(f"/api/jobs/{jid}/claude").json()["state"] == "open"
     db.set_fields(jid, restricted="needs EU citizenship")

@@ -50,16 +50,23 @@ def command(job_id: int, path) -> list[str]:
             "--allowedTools", *[f"mcp__claude-in-chrome__{t}" for t in TOOLS]]
 
 
+def _confirm() -> bool:
+    return bool(config.load_settings().get("confirm_submit", True))
+
+
 def write_job_file(job_id: int):
     path = config.DATA / "claude" / f"job-{job_id}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(HARNESS + "\n\n" + handoff.build(db.get_job(job_id))["text"], encoding="utf-8")
+    path.write_text(HARNESS + "\n\n" + handoff.build(db.get_job(job_id), confirm_submit=_confirm())["text"], encoding="utf-8")
     return path
 
 
 def _spawn(cmd: list[str]) -> subprocess.Popen:
     # Started from inside another Claude session, the child would think it is part of it.
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith(("CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_AGENT"))}
+    env.pop("SARA_CONFIRM_SUBMIT", None)
+    if _confirm():
+        env["SARA_CONFIRM_SUBMIT"] = "1"                 # read by chrome_guard.py
     flags = subprocess.CREATE_NEW_CONSOLE if sys.platform == "win32" else 0
     return subprocess.Popen(cmd, cwd=str(config.ROOT), env=env, creationflags=flags)
 

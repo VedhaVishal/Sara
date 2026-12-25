@@ -7,6 +7,7 @@ of that tab and refuses anything it can't identify. Any error blocks the call.
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 import time
@@ -30,8 +31,16 @@ _REF_AFTER = re.compile(r'^\s*(\w+)(?:\s+"(.*?)")?\s*\[(ref_\d+)\](.*)$')       
 _REF_FIRST = re.compile(r'^\s*(?:[-•]\s*)?(ref_\d+):?\s+(\w+)(?:\s+"(.*?)")?(.*)$')   # find: ref_3 button "Next"
 
 
+# The only buttons the applicant can approve, one prompt each, in a session Sara started with confirm_submit on.
+FINAL = re.compile(r"^(submit|send)( (my |your |the )?application)?$|^apply( now| for this job)?$", re.I)
+
+
 class Deny(Exception):
     pass
+
+
+class Ask(Exception):
+    """Claude Code must put this click to the applicant."""
 
 
 # ---- state: one small file per Claude session ----
@@ -96,6 +105,12 @@ def _click(tab: dict, inp: dict) -> None:
         raise Deny("Click by ref only, without coordinates.")
     el = _need_ref(tab, inp.get("ref"))
     kind = guard.button_kind(el["label"])
+    if (os.environ.get("SARA_CONFIRM_SUBMIT") == "1" and inp.get("action") == "left_click" and el["role"] not in FIELDS
+            and FINAL.match(" ".join(el["label"].split())) and (kind == "submit" or (tab["read"] and (tab["filled"] or tab["form"])))):
+        _may_fill(tab)
+        tab.update(refs={}, focus=None, read=False, form=False)        # one approval, one click
+        raise Ask(f'Submit this application? Claude wants to click "{el["label"][:60]}" on {guard.host_of(tab["url"])}. '
+                  "This can't be undone. Check the form in Chrome first.")
     if el["type"] in ("submit", "image") and kind not in ("next", "opener"):
         raise Deny(f'"{el["label"][:60]}" submits the form, so it is for the applicant to click. Tell them what is ready.')
     if el["role"] in FIELDS:
@@ -161,7 +176,10 @@ def check(state: dict, tool: str, inp: dict) -> None:
             name = str(item.get("name", "")).removeprefix(PREFIX)
             if name == "browser_batch":
                 raise Deny("Nested batches are not allowed.")
-            check(state, name, item.get("input") or {})
+            try:
+                check(state, name, item.get("input") or {})
+            except Ask:
+                raise Deny("Submit is asked on its own: click it outside browser_batch.")
         return
     if tool in READ_ONLY:
         return
@@ -257,6 +275,12 @@ def main() -> int:
     label = (tab_of(state, inp.get("tabId"))["refs"].get(ref) or {}).get("label") if ref else None
     try:
         check(state, tool, inp)
+    except Ask as e:
+        save(session, state)
+        guard.record("claude_chrome", "asked_to_submit", tool=tool, label=label)
+        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "ask",
+                                                 "permissionDecisionReason": str(e)}}))
+        return 0
     except Deny as e:
         guard.record("claude_chrome", "blocked", tool=tool, step=inp.get("action"), label=label, reason=str(e))
         print(f"Sara's harness: {e}", file=sys.stderr)

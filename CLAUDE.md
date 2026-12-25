@@ -61,7 +61,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1    # once: venv, requirements
 
 ## Rules that the code depends on
 
-- Never click or automate Submit, "Submit application", "Send", or Naukri's one-click Apply. The user submits.
+- Never click or automate Submit, "Submit application", "Send", or Naukri's one-click Apply. The user submits. The one exception: in a session `claude_code.py` starts with `confirm_submit` on, the hook turns a click on an application's submit button into a permission prompt, so the user approves each one.
 - Never bypass CAPTCHAs or bot checks, and never type passwords or create accounts on job sites. On LinkedIn and Naukri, scraping is logged-out only, and Sara skips a site for the day when it is blocked.
 - Secrets (Gmail app password, Firecrawl/Apify keys) go in Windows Credential Manager via `keyring`. Gmail uses the service "sara-gmail"; the scraper keys use "sara-keys". Never write secrets to files or settings.
 - Generated resumes and cover letters may use only facts from the user's resume.

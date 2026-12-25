@@ -70,6 +70,7 @@ DEFAULT_SETTINGS: dict = {
     "firecrawl_pages_per_day": 6,       # each page costs Firecrawl credits
     "apify_items_per_country": 20,      # caps what Apify charges per run
     # Apply agent
+    "confirm_submit": True,          # claude_code only: Claude may click Submit after you approve that one click
     "apply_with": "claude_code",    # who fills forms: "claude_code" (drives your Chrome), "claude_extension" (you paste) or "sara_window"
     "linkedin_own_browser": True,       # open LinkedIn pages in your normal browser, not Sara's window
     "linkedin_apply_mode": "own_browser",  # "own_browser": you fill LinkedIn; "claude_chrome": Claude in Chrome fills it

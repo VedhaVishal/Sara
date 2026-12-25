@@ -244,6 +244,7 @@ function settingsHTML() {
     <label class="full">LinkedIn applications are filled by <span class="hint">"Claude in Chrome" needs Claude Code with the Claude in Chrome extension, signed in to LinkedIn as you</span>
       <select data-k="linkedin_apply_mode"><option value="own_browser" ${s.linkedin_apply_mode !== 'claude_chrome' ? 'selected' : ''}>Me, in my browser</option><option value="claude_chrome" ${s.linkedin_apply_mode === 'claude_chrome' ? 'selected' : ''}>Claude in Chrome (stops before Submit)</option></select></label>
     <label class="check full"><input type="checkbox" data-k="auto_next" ${s.auto_next ? 'checked' : ''}> While applying, click Next / Continue between steps automatically (never Submit)</label>
+    <label class="check full"><input type="checkbox" data-k="confirm_submit" ${s.confirm_submit !== false ? 'checked' : ''}> Let Claude submit after I approve (Claude Code only; it asks for every application)</label>
   </div></fieldset>
   <fieldset><legend>Sources</legend><div class="sources">${Object.entries(SOURCE_INFO).map(([k, v]) =>
     `<label class="check"><input type="checkbox" data-src="${k}" ${s.sources[k] ? 'checked' : ''}> ${v}</label>`).join('')}</div>
