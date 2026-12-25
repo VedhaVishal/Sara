@@ -25,7 +25,7 @@ EMPTY_PROFILE: dict = {
     "work": {
         "current_title": "", "current_company": "", "total_experience_years": "",
         "notice_period_days": "", "current_ctc": "", "expected_ctc": "", "salary_currency": "INR",
-        "earliest_start_date": "", "employment_type": "Full-time",
+        "earliest_start_date": "", "employment_type": ["Full-time", "Part-time", "Contract", "Paid internship", "Unpaid internship"],
     },
     "authorization": {
         "authorized_countries": "",          # e.g. "India"
@@ -65,7 +65,20 @@ def _merge(base: dict, data: dict) -> dict:
 def load() -> dict:
     config.ensure_dirs()
     data = json.loads(PROFILE_PATH.read_text(encoding="utf-8")) if PROFILE_PATH.exists() else {}
-    return _merge(EMPTY_PROFILE, data)
+    out = _merge(EMPTY_PROFILE, data)
+    old = out["work"]["employment_type"]
+    if isinstance(old, str):                      # saved as a single choice before this became checkboxes
+        out["work"]["employment_type"] = _from_single_choice(old)
+    return out
+
+
+def _from_single_choice(old: str) -> list[str]:
+    try:                                          # read the file itself: load_settings() reads the profile
+        interns = json.loads(config.SETTINGS_PATH.read_text(encoding="utf-8")).get("include_internships", True)
+    except (OSError, ValueError):
+        interns = True
+    types = [old] if old and old != "Internship" else []
+    return types + (["Paid internship", "Unpaid internship"] if interns or old == "Internship" else [])
 
 
 def save(data: dict) -> dict:

@@ -10,6 +10,8 @@ to that job, and stops at the **Submit** button. You review the form and click S
 - Only postings from the last **15 days** are kept, and older ones drop off the New and Saved tabs
   (anything you applied to stays).
 - **Internships too**, paid and unpaid (Internshala, LinkedIn, Indeed), with a filter for each.
+- **Looking for** (in your profile) takes any mix of full-time, part-time, contract, paid and unpaid internships;
+  New and Saved show only those kinds.
 - **Every country**: each day searches your own locations plus the next batch of ~13 countries,
   so all 195 come round every 15 days. LinkedIn limits how much Sara can search, so there it searches your
   own country and the ones you pick in Settings first, then the most overdue others, and picks up

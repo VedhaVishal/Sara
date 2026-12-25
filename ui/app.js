@@ -49,7 +49,7 @@ const STEPS = [
     ['work.current_ctc', 'Current CTC / salary'], ['work.expected_ctc', 'Expected CTC / salary'],
     ['work.salary_currency', 'Currency', 'select', 0, ['INR', 'USD', 'EUR', 'GBP', 'AED', 'SGD', 'CAD', 'AUD']],
     ['work.earliest_start_date', 'Earliest start date', 'date'],
-    ['work.employment_type', 'Looking for', 'select', 0, ['Full-time', 'Internship', 'Contract', 'Part-time']],
+    ['work.employment_type', 'Looking for', 'checks', 0, ['Full-time', 'Part-time', 'Contract', 'Paid internship', 'Unpaid internship'], 'full'],
   ]},
   { title: 'Work authorization', hint: 'Asked on almost every international application.', fields: [
     ['authorization.authorized_countries', 'Countries you can legally work in', 'text', 0, 'e.g. India', 'full'],
@@ -85,6 +85,7 @@ function fieldHTML([key, label, type = 'text', req = 0, extra = '', cls = ''], v
   const r = req ? ' <span class="req">*</span>' : '';
   const opts = Array.isArray(extra) ? extra : null;
   const ph = !opts && extra ? esc(extra) : '';
+  if (type === 'checks') return `<fieldset class="checks full"><legend>${esc(label)}</legend>${opts.map(o => `<label class="check"><input type="checkbox" name="${key}" value="${esc(o)}" ${(value || []).includes(o) ? 'checked' : ''}> ${esc(o)}</label>`).join('')}</fieldset>`;
   let input;
   if (type === 'textarea') input = `<textarea name="${key}" rows="5" placeholder="${ph}">${esc(value)}</textarea>`;
   else if (type === 'select') input = `<select name="${key}">${opts.map(o => `<option ${o === value ? 'selected' : ''} value="${esc(o)}">${esc(o || '—')}</option>`).join('')}</select>`;
@@ -185,6 +186,10 @@ function collect() {
   const s = STEPS[step];
   if (s.settings) { collectSettings($('#step-form')); return; }
   for (const el of $$('#step-form [name]')) {
+    if (el.type === 'checkbox') {
+      set(PROFILE, el.name, $$(`#step-form [name="${el.name}"]:checked`).map(c => c.value));
+      continue;
+    }
     const v = el.dataset.csv !== undefined ? el.value.split(',').map(x => x.trim()).filter(Boolean) : el.value.trim();
     if (s.list) { const [i, k] = el.name.split('.'); PROFILE[s.list][+i][k] = v; }
     else set(PROFILE, el.name, v);
@@ -226,7 +231,6 @@ function settingsHTML() {
     <label class="full">Or only these locations <span class="hint">cities or countries, comma-separated; add "Remote" for remote jobs</span><input data-k="locations" value="${list('locations')}" ${(s.locations || []).length ? '' : 'disabled placeholder="Searching everywhere"'}></label>
     <label class="full">Skip titles containing <span class="hint">e.g. senior, lead, principal</span><input data-k="exclude_keywords" value="${list('exclude_keywords')}"></label>
     <label>Only postings from the last (days) <span class="hint">15 at most</span><input data-k="max_age_days" type="number" min="1" max="15" value="${Math.min(s.max_age_days || 15, 15)}"></label>
-    <label class="check full"><input type="checkbox" data-k="include_internships" ${s.include_internships ? 'checked' : ''}> Also find internships (paid and unpaid)</label>
     <label class="check full"><input type="checkbox" data-k="hide_restricted" ${s.hide_restricted !== false ? 'checked' : ''}> Hide jobs I can't get <span class="hint">citizenship or clearance, and the checks below</span></label>
     <label class="check full"><input type="checkbox" data-k="check_experience" ${s.check_experience !== false ? 'checked' : ''}> Hide jobs asking for more experience than I have</label>
     <label>Allow jobs asking up to this many years more than I have<input data-k="experience_slack" type="number" min="0" max="10" value="${s.experience_slack ?? 1}"></label>

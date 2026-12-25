@@ -115,6 +115,21 @@ def classify(job: dict) -> tuple[str, str]:
     return jt, ""
 
 
+def wanted(job: dict, types: list[str]) -> bool:
+    """Is this job one of the kinds ticked under "Looking for"? Nothing ticked means anything goes."""
+    if not types:
+        return True
+    if job.get("job_type") == "internship":
+        kinds = {"paid": ["Paid internship"], "unpaid": ["Unpaid internship"]}.get(
+            job.get("paid"), ["Paid internship", "Unpaid internship"])      # pay not stated: could be either
+        return any(k in types for k in kinds)
+    title = (job.get("title") or "").lower()
+    found = [k for k, rx in (("Part-time", r"\bpart[- ]?time\b"),
+                             ("Contract", r"\b(contract|contractor|freelance|fixed[- ]term)\b"))
+             if re.search(rx, title)]
+    return any(k in types for k in found or ["Full-time"])           # a title that says neither is full-time
+
+
 def _words(s: str) -> set[str]:
     return set(re.findall(r"[a-z0-9+#.]+", (s or "").lower()))
 

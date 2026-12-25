@@ -97,6 +97,10 @@ def load_settings() -> dict:
         sources = {**s["sources"], **saved.get("sources", {})}
         s.update(saved)
         s["sources"] = sources
+    from . import profile                        # "Looking for" in the profile decides whether to search internships
+    types = profile.load()["work"]["employment_type"]
+    if types:
+        s["include_internships"] = any("internship" in t for t in types)
     return s
 
 

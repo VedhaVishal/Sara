@@ -220,7 +220,13 @@ def list_jobs(status: str | None = None, q: str | None = None, source: str | Non
         args += [f"%{q}%"] * 3
     sql += " ORDER BY COALESCE(NULLIF(posted_at,''), first_seen) DESC, id DESC"
     with connect() as conn:
-        return [dict(r) for r in conn.execute(sql, args)]
+        rows = [dict(r) for r in conn.execute(sql, args)]
+    if include_stale:
+        return rows
+    from . import profile
+    from .sources.base import wanted
+    types = profile.load()["work"]["employment_type"]
+    return [r for r in rows if r["status"] not in FRESH_STATUSES or wanted(r, types)]
 
 
 def get_job(job_id: int) -> dict | None:

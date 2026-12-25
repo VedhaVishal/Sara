@@ -195,6 +195,8 @@ form label.full { grid-column: 1 / -1; }
 form label .hint { font-weight: 400; color: var(--muted); font-size: 13px; }
 form label.check { flex-direction: row; align-items: center; gap: 10px; font-weight: 500; font-size: 15px; min-height: 28px; }
 form label.check .hint { margin-left: 4px; }
+form fieldset.checks { display: flex; flex-wrap: wrap; gap: 10px 22px; border: 0; padding: 0; margin: 0; background: none; }
+form fieldset.checks legend { font-weight: 600; padding: 0; margin-bottom: 8px; }
 .req { color: var(--warn); }
 .repeat { border: 1px solid var(--line); border-radius: var(--radius); padding: 18px; margin-top: 16px; position: relative; }
 .repeat .remove { position: absolute; top: 10px; right: 10px; height: var(--h-sm); font-size: 13px; }
