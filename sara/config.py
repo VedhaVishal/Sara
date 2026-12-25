@@ -35,10 +35,22 @@ DEFAULT_SETTINGS: dict = {
     "hide_restricted": True,            # hide jobs that need a citizenship or security clearance you don't have
     "search_all_countries": True,       # search every country, a batch per day (all in ~15 days)
     "indeed_domain": "in.indeed.com",
-    # Company career boards (public ATS APIs)
-    "greenhouse_boards": [],            # board tokens, e.g. ["stripe", "airbnb"]
-    "lever_boards": [],                 # e.g. ["netflix"]
-    "ashby_boards": [],                 # e.g. ["ramp"]
+    # Company career boards (public ATS APIs). Robotics, drones, space and automation companies to start with;
+    # only titles matching your keywords are kept. Edit the lists in Settings.
+    "greenhouse_boards": [
+        "agilityrobotics", "apptronik", "astranis", "auterion", "diligentrobotics", "figureai", "flyzipline",
+        "formlabs", "graphcore", "helsing", "isaraerospace", "kodiak", "locusrobotics", "lucidmotors",
+        "motional", "nimblerobotics", "nuro", "pathrobotics", "planetlabs", "relativity",
+        "stokespacetechnologies", "vardaspace", "waymo", "wing",
+    ],
+    "lever_boards": [
+        "ambirobotics", "anybotics", "brightmachines", "dexterity", "elroyair", "kepler", "osaro",
+        "picklerobot", "woven-by-toyota", "zoox",
+    ],
+    "ashby_boards": [
+        "1x", "carbon-robotics", "cobot", "cocodelivery", "humanoid", "iceye", "oxa", "physicalintelligence",
+        "saronic", "sereact", "serverobotics", "skydio", "sunday", "thebotcompany", "wayve",
+    ],
     # Source switches
     "sources": {
         "greenhouse": True,

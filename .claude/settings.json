@@ -1,0 +1,31 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "mcp__claude-in-chrome__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PROJECT_DIR}/.venv/Scripts/python.exe",
+            "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/sara/apply/chrome_guard.py"],
+            "timeout": 20,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__claude-in-chrome__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PROJECT_DIR}/.venv/Scripts/python.exe",
+            "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/sara/apply/chrome_guard.py"],
+            "timeout": 20
+          }
+        ]
+      }
+    ]
+  }
+}

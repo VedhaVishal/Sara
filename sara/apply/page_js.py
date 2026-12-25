@@ -41,7 +41,7 @@ COLLECT = r"""
   const els = document.querySelectorAll('input, textarea, select, [role="combobox"]');
   for (const el of els) {
     const type = (el.getAttribute('type') || el.tagName).toLowerCase();
-    if (['hidden', 'submit', 'button', 'reset', 'image', 'search'].includes(type)) continue;
+    if (['hidden', 'password', 'submit', 'button', 'reset', 'image', 'search'].includes(type)) continue;
     if (el.disabled || el.readOnly && type !== 'file') continue;
     const boxLike = type === 'radio' || type === 'checkbox';
     if (!vis(el) && type !== 'file' && !(boxLike && el.closest('label, li, div') && vis(el.closest('label, li, div')))) continue;
@@ -63,7 +63,7 @@ COLLECT = r"""
     const f = { sid: id, kind: 'field', type: el.tagName === 'SELECT' ? 'select' : el.tagName === 'TEXTAREA' ? 'textarea'
                 : el.getAttribute('role') === 'combobox' && el.tagName !== 'INPUT' ? 'combobox-div'
                 : el.getAttribute('role') === 'combobox' || el.getAttribute('aria-autocomplete') ? 'combobox' : type,
-                name: el.name || '', id: el.id || '', placeholder: el.placeholder || '',
+                name: el.name || '', id: el.id || '', placeholder: el.placeholder || '', autocomplete: el.autocomplete || '',
                 aria: el.getAttribute('aria-label') || '', label: labelOf(el), required,
                 value: type === 'checkbox' ? (el.checked ? 'checked' : '') : type === 'file' ? (el.files && el.files.length ? 'file' : '') : (el.value || '') };
     if (el.tagName === 'SELECT') {
@@ -106,6 +106,47 @@ BUTTONS = r"""
 }
 """
 
+# What kind of page is this? Used by guard.page_block to decide whether to touch it at all.
+STATE = r"""
+() => {
+  const vis = el => { const r = el.getBoundingClientRect(), s = getComputedStyle(el);
+    return r.width > 0 && r.height > 0 && r.bottom > 0 && r.right > 0 && s.visibility !== 'hidden' && s.display !== 'none' && s.opacity !== '0'; };
+  const big = f => { const r = f.getBoundingClientRect(); return vis(f) && r.height > 200 && r.width > 200; };
+  const body = document.body ? document.body.innerText || '' : '';
+  // An invisible or tick-box captcha on a form is normal; an open puzzle or a "checking your browser" page is a stop.
+  const puzzle = [...document.querySelectorAll('iframe')].some(f =>
+    /recaptcha\/(api2|enterprise)\/bframe|hcaptcha\.com.*challenge|arkoselabs|funcaptcha/.test(f.src) && big(f));
+  const wall = /^(just a moment|attention required|security check|access denied|are you a robot)/i.test(document.title)
+    || (body.length < 1500 && /(verify|confirm|prove) (that )?you('re| are) (a )?(not a robot|human)|unusual traffic|checking your browser/i.test(body));
+  const fields = [...document.querySelectorAll('input:not([type=hidden]):not([type=search]), textarea, select')];
+  const about = /appl(y|ication)|career|job|vacanc|recruit/i.test(location.pathname + ' ' + document.title);
+  return { password: fields.some(e => e.type === 'password' && vis(e)), challenge: puzzle || wall,
+           application: fields.some(e => e.type === 'file') || (about && fields.filter(vis).length >= 3) };
+}
+"""
+
+# While Sara itself is clicking, a listener ahead of the page's own code stops the click if it lands on the wrong button
+# (e.g. "Next" turned into "Submit" a moment earlier). Your own clicks are never touched.
+ACTING = r"""
+([mode, next, submit]) => {
+  if (!window.__saraGuard) {
+    window.__saraGuard = 1;
+    const stop = (e, t) => { e.preventDefault(); e.stopImmediatePropagation(); window.__saraBlocked = t || 'unlabelled'; };
+    window.addEventListener('click', e => {
+      if (!window.__saraActing) return;
+      const b = e.composedPath().find(n => n.matches && n.matches('button, input[type=submit], input[type=image], [role=button], a'));
+      const t = b ? (b.innerText || b.value || b.getAttribute('aria-label') || '').replace(/\s+/g, ' ').trim() : '';
+      if (window.__saraActing === 'next') { if (!b || !window.__saraNext.test(t)) stop(e, t); }
+      else if (b && (window.__saraSubmit.test(t) || (window.__saraActing === 'field' && b.type === 'submit' && b.form))) stop(e, t);
+    }, true);
+    window.addEventListener('submit', e => { if (window.__saraActing === 'field') stop(e, 'form submit'); }, true);
+  }
+  window.__saraNext = new RegExp(next, 'i'); window.__saraSubmit = new RegExp(submit, 'i');
+  window.__saraBlocked = ''; window.__saraActing = mode;
+}
+"""
+ACTED = "() => { window.__saraActing = null; return window.__saraBlocked || ''; }"
+
 # Highlight submit buttons, report clicks back to Python, and show a banner.
 MARK_SUBMIT = r"""
 (ids) => {
@@ -115,7 +156,8 @@ MARK_SUBMIT = r"""
     b.dataset.saraArmed = '1';
     b.style.outline = '4px solid #16a34a'; b.style.outlineOffset = '3px';
     b.style.boxShadow = '0 0 0 8px rgba(22,163,74,.25)';
-    b.addEventListener('click', () => {
+    b.addEventListener('click', e => {
+      if (!e.isTrusted) return;            // a script on the page clicked it, not you
       // capture what is in the form right now: the page usually navigates away after submit
       const values = {};
       for (const el of document.querySelectorAll('[data-sara-id]')) {

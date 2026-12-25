@@ -11,11 +11,22 @@ form questions. You drive the applicant's own Chrome with the Claude in Chrome t
 (`mcp__claude-in-chrome__*`; load them in one ToolSearch call) and fill the form. **The applicant
 clicks Submit themselves.**
 
+## The harness
+
+A hook (`.claude/settings.json` -> `sara/apply/chrome_guard.py`) checks every Claude in Chrome call and blocks the ones
+that break the rules below. It only runs in Claude Code opened in this folder. When it blocks a call, do what its
+message says; never look for a way around it, and never edit or disable it to get a job done.
+
+What it needs from you:
+- Click by `ref`, never by coordinates. Get refs from `read_page` or `find` as separate calls (not inside `browser_batch`).
+- After every Next / Continue / Apply click, run `read_page` again: old refs stop working on purpose.
+- No `javascript_tool`, no Enter / Space / Tab. For text use `form_input`.
+
 ## Hard rules
 
 - **Never click Submit**, "Submit application", "Send" or "Apply" on the final review step. Stop on the
   review step and tell the applicant it's ready.
-- **Account check before typing anything.** Read the name of the signed-in account (LinkedIn: the
+- **Account check before typing anything.** Use `find` for the signed-in account's name (LinkedIn: the
   "Me" menu / profile photo label; other sites: the account name shown). If it isn't the applicant's
   `full_name` from the packet, stop, close nothing, and tell the user whose account Chrome is signed in to.
   Never apply from someone else's account.
@@ -28,12 +39,14 @@ clicks Submit themselves.**
 
 ## Steps
 
-1. `GET /api/chrome/queue` lists jobs waiting (the applicant pressed Apply in Sara with LinkedIn mode
+1. Load the Chrome tools and call `tabs_context_mcp` (createIfEmpty) first: this starts the harness, and Sara won't
+   hand out a packet without it. Then `GET /api/chrome/queue` lists jobs waiting (the applicant pressed Apply in Sara with LinkedIn mode
    "Claude in Chrome"). If the user named a specific job, use that job id instead.
 2. For each job, `GET /api/chrome/packet/{id}` (may take a minute: Sara writes the resume and cover
    letter). It returns `applicant`, `resume_path`, `cover_letter_path`, `cover_letter_text`, `job`.
    The resume is the main resume when the match is 80% or more, otherwise one tailored to this company.
-3. `tabs_context_mcp` (createIfEmpty), then navigate a new tab to `job.url`.
+   A 409 means the job must be skipped or the harness isn't running: tell the applicant what it says.
+3. Navigate a new tab to `job.url`.
 4. Do the account check (above).
 5. Click **Easy Apply** (or **Apply**; if it opens the company's site in a new tab, continue there).
 6. On each step:
@@ -49,7 +62,7 @@ clicks Submit themselves.**
    - Click **Next** / **Review** / **Continue** only.
 7. On the review step: stop. Tell the applicant: job, company, which resume was attached (main or
    tailored), anything you couldn't answer. Leave the tab open.
-8. When the applicant says they submitted it, `POST /api/chrome/done/{id}` (marks it Applied and drafts
+8. When the applicant says they submitted it, `POST /api/chrome/done/{id}` with `{"confirmed": true}` (marks it Applied and drafts
    the HR email).
 
 Files for each application are in `data/applications/<Company>_<Title>_<id>/` (resume, cover letter,

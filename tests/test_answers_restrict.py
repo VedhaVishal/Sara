@@ -112,10 +112,16 @@ def test_chrome_form_answer_and_packet(monkeypatch, tmp_path):
     monkeypatch.setattr(api.prof, "is_onboarded", lambda: True)
     monkeypatch.setattr(api.tailor, "resume_for", lambda job_id: fake)
     monkeypatch.setattr(api.tailor, "cover_for", lambda job_id: ("Dear team", None))
+    assert c.get(f"/api/chrome/packet/{jid}").status_code == 409          # no harness watching: no packet
+    beat = api.config.DATA / "harness" / "heartbeat"; beat.parent.mkdir(parents=True, exist_ok=True); beat.write_text("x")
+    db.set_fields(jid, restricted="needs security clearance")
+    assert c.get(f"/api/chrome/packet/{jid}").status_code == 409          # not eligible: no packet
+    db.set_fields(jid, restricted="")
     pk = c.get(f"/api/chrome/packet/{jid}").json()
     assert pk["resume_path"] == str(fake) and pk["cover_letter_text"] == "Dear team" and pk["applicant"]["citizenship"] == "Indian"
     assert any("Submit" in rule for rule in pk["rules"])
     db.update_job(jid, status="applying")
     assert jid in [j["id"] for j in c.get("/api/chrome/queue").json()]
     monkeypatch.setattr(api, "_after_applied", lambda job_id: None)
-    assert c.post(f"/api/chrome/done/{jid}", json={}).json()["status"] == "applied"
+    assert c.post(f"/api/chrome/done/{jid}", json={}).status_code == 400  # needs the applicant's word
+    assert c.post(f"/api/chrome/done/{jid}", json={"confirmed": True}).json()["status"] == "applied"

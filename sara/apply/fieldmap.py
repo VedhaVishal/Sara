@@ -12,6 +12,8 @@ import re
 from datetime import date
 from difflib import SequenceMatcher
 
+from . import guard
+
 
 def _clean(s: str) -> str:
     s = re.sub(r"[*:?()\[\]]", " ", (s or "").lower())
@@ -216,7 +218,7 @@ def bank_answer(field: dict, profile: dict) -> str | None:
 
 def value_for(field: dict, profile: dict, job: dict) -> str | None:
     """Return the value to enter, or None when Sara doesn't know."""
-    if field.get("type") == "file":
+    if field.get("type") == "file" or guard.is_sensitive(field):      # passwords, card, bank, ID numbers: never
         return None
     job = {**job, "_field": field}                    # some answers depend on the exact question
     hit = bank_answer(field, profile)          # user's own answers win

@@ -3,6 +3,7 @@ from the profile it fetches over the local API, and stops at the Submit button.
 
 It NEVER clicks Submit/Apply. It highlights it, and when you click it yourself
 the job is marked Applied and any answers you typed are saved to the answer bank.
+Every click and fill goes through the safety rules in guard.py.
 
 Started by the API when you press Apply in the UI. Manual use:
     python -m sara.apply.agent                 # serve the UI's apply queue
@@ -21,7 +22,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from .. import config
-from . import fieldmap, page_js
+from . import fieldmap, guard, page_js
 
 log = logging.getLogger("sara.apply")
 
@@ -51,6 +52,11 @@ class Filler:
         self.clicked_next: set[str] = set()
         self.easy_apply_clicked = False
         self.cover: Path | None = None        # cover letter PDF written for this job
+        self.asked_for = False                # True for a tab opened from Sara, False for tabs that site opened
+        self.started = time.time()
+        self.next_clicks = 0
+        self.private: set[str] = set()        # password / card / ID fields: outlined for you, never filled
+        self.paused = ""                      # why Sara isn't touching the page right now
         self.restricted = ""                  # set when the form demands a citizenship the person doesn't hold
 
     # ---- one pass over every frame of the page ----
@@ -59,7 +65,17 @@ class Filler:
         parent = getattr(self, "parent", None)
         if parent and self.resume_pending and not parent.resume_pending:   # parent tab got the tailored files
             self.resume, self.cover, self.resume_pending = parent.resume or self.resume, parent.cover, False
-        for frame in page.frames:
+        why = self._blocked(page)
+        if why != self.paused:
+            self.paused = why
+            if why:
+                self._log("paused", page.url, reason=why)
+        if why:
+            report["paused"] = why
+            report["unknown"] = list(self.unknown.values())
+            self._banner(page, f"Paused: {why}. I'll carry on once that's done.", ORANGE)
+            return report
+        for frame in self._frames(page):
             try:
                 fields = frame.evaluate(page_js.COLLECT)
             except Exception:
@@ -82,7 +98,56 @@ class Filler:
         self._buttons(page, report)
         return report
 
+    # ---- the harness: every rule is in guard.py ----
+    def _blocked(self, page) -> str:
+        if time.time() - self.started > guard.MAX_MINUTES * 60:
+            return f"this tab has been open for {guard.MAX_MINUTES} minutes, so the rest is yours (press Apply again to restart)"
+        try:
+            state = page.evaluate(page_js.STATE)
+        except Exception:
+            return "the page is still loading"
+        return guard.page_block(page.url, state, self.job.get("apply_url") or self.job.get("url") or "", self.asked_for)
+
+    @staticmethod
+    def _frames(page) -> list:
+        """The page itself plus embedded application forms; not captchas, ads or sign-in widgets."""
+        host = guard.host_of(page.url)
+        site = ".".join(host.split(".")[-2:])
+        return [f for f in page.frames if f == page.main_frame or not guard.is_captcha_frame(f.url) and not guard.site_block(f.url)
+                and (guard.is_ats(f.url) or guard.host_of(f.url) == host or guard.host_of(f.url).endswith("." + site))]
+
+    def _act(self, frame, mode: str, fn) -> bool:
+        """Click something, with an in-page check that stops the click if it lands on a submit button."""
+        try:
+            frame.evaluate(page_js.ACTING, [mode, guard.NEXT.pattern, guard.SUBMIT.pattern])
+        except Exception:
+            return False                              # no guard, no click
+        ok, hit = self._safe(fn), ""
+        try:
+            hit = frame.evaluate(page_js.ACTED)
+        except Exception:
+            pass                                      # the click opened a new page
+        if hit:
+            self._log("blocked", frame.url, label=hit, reason="Sara's own click would have hit this button")
+            return False
+        return ok
+
+    def _log(self, action: str, url: str = "", **info) -> None:
+        guard.record("sara_window", action, job_id=self.job.get("id"), url=url, **info)
+
     def _field(self, frame, f: dict, report: dict) -> None:
+        if guard.is_sensitive(f):
+            self.touched.add(f["sid"])
+            self.private.add(f["sid"])
+            self._flag(frame, [f["sid"]], ORANGE)
+            self._log("left_private_field", frame.url, label=f.get("label"))
+            return
+        before = report["filled"]
+        self._fill_field(frame, f, report)
+        if report["filled"] > before:
+            self._log("filled", frame.url, label=f.get("label") or f.get("name"))
+
+    def _fill_field(self, frame, f: dict, report: dict) -> None:
         loc = frame.locator(f'[data-sara-id="{f["sid"]}"]')
         t = f["type"]
         if t == "file":
@@ -115,7 +180,7 @@ class Filler:
                 return
             v = fieldmap.value_for(f, self.profile, self.job)
             if v and v.lower() in ("yes", "true", "1"):
-                self._safe(lambda: loc.check(force=True))
+                self._act(frame, "field", lambda: loc.check(force=True))
                 report["filled"] += 1
             elif v is None and f.get("required"):
                 self._ask(frame, f)
@@ -158,12 +223,14 @@ class Filler:
             return
         sid = g["optionIds"][g["options"].index(opt)]
         loc = frame.locator(f'[data-sara-id="{sid}"]')
-        if self._safe(lambda: loc.check(force=True)) or self._safe(lambda: loc.evaluate("e => e.click()")):
+        if self._act(frame, "field", lambda: loc.check(force=True)) or self._act(frame, "field", lambda: loc.evaluate("e => e.click()")):
             report["filled"] += 1
+            self._log("filled", frame.url, label=g.get("label"))
 
     def _combobox(self, frame, loc, value: str) -> bool:
         try:
-            loc.click(timeout=3000)
+            if not self._act(frame, "field", lambda: loc.click(timeout=3000)):
+                return False
             if loc.evaluate("e => e.tagName") == "INPUT":
                 loc.fill(value)
             frame.wait_for_timeout(700)
@@ -173,8 +240,7 @@ class Filler:
             if opt is None:
                 loc.press("Escape")
                 return False
-            options.nth(texts.index(opt)).click(timeout=3000)
-            return True
+            return self._act(frame, "field", lambda: options.nth(texts.index(opt)).click(timeout=3000))
         except Exception:
             return False
 
@@ -205,7 +271,7 @@ class Filler:
     # ---- buttons: highlight Submit, click Next/Continue, open LinkedIn Easy Apply ----
     def _buttons(self, page, report: dict) -> None:
         submit_found, next_btn = False, None
-        for frame in page.frames:
+        for frame in self._frames(page):
             try:
                 b = frame.evaluate(page_js.BUTTONS)
             except Exception:
@@ -220,7 +286,7 @@ class Filler:
 
         if "linkedin.com/jobs/view" in page.url and not self.easy_apply_clicked:
             easy = page.locator("button.jobs-apply-button:has-text('Easy Apply')").first
-            if self._safe(lambda: easy.click(timeout=2000)):
+            if self._act(page.main_frame, "opener", lambda: easy.click(timeout=2000)):
                 self.easy_apply_clicked = True
                 return
             self._banner(page, "Not an Easy Apply job. Click Apply; I'll fill the company form in the new tab.", BLUE)
@@ -232,21 +298,23 @@ class Filler:
             return
         if submit_found:
             msg = "All filled. Review the form, then click the green-outlined Submit button yourself."
-            if self.unknown or report["consent"]:
-                msg = (f"Almost done: {len(self.unknown)} question(s) and {report['consent']} consent box(es) "
+            if self.unknown or report["consent"] or self.private:
+                msg = (f"Almost done: {len(self.unknown) + len(self.private)} question(s) and {report['consent']} consent box(es) "
                        "outlined in orange need you. Then click the green Submit button.")
             self._banner(page, msg, GREEN if not self.unknown else ORANGE)
         elif next_btn and self.auto_next and not open_required:
             frame, bid = next_btn
             key = f"{page.url}|{len(self.touched)}"
-            if key not in self.clicked_next:
+            if self.next_clicks >= guard.MAX_NEXT:
+                self._banner(page, f"I've gone through {guard.MAX_NEXT} steps, so I've stopped clicking Next. Please carry on yourself.", ORANGE)
+            elif key not in self.clicked_next:
                 self.clicked_next.add(key)
+                self.next_clicks += 1
                 frame.wait_for_timeout(600)
-                self._safe(lambda: frame.locator(f'[data-sara-btn="{bid}"]').click(timeout=3000))
+                if self._act(frame, "next", lambda: frame.locator(f'[data-sara-btn="{bid}"]').click(timeout=3000)):
+                    self._log("next", frame.url)
         elif open_required:
             self._banner(page, f"{len(open_required)} required question(s) outlined in orange need your answer.", ORANGE)
-        elif re.search(r"login|signin|sign-in|authwall|checkpoint", page.url, re.I):
-            self._banner(page, "Please sign in. I'll carry on filling once you're in.", BLUE)
         else:
             self._banner(page, "Filled what I could. Open the application form (click Apply) and I'll fill it.", BLUE)
 
@@ -373,6 +441,7 @@ def run_agent(single_url: str | None = None, headless: bool = False) -> None:
                 api.add_answers(answers)
             if job.get("id"):
                 api.job_event(job["id"], "submitted", {"url": url})
+            guard.record("you", "submit_clicked", job_id=job.get("id"), url=url)
             log.info("submit clicked for %s @ %s", job.get("title"), job.get("company"))
 
         ctx.expose_binding("saraSubmitted", on_submit)
@@ -397,6 +466,7 @@ def run_agent(single_url: str | None = None, headless: bool = False) -> None:
                 page.bring_to_front()
                 return
             filler = Filler(profile, job, resume, auto_next)
+            filler.asked_for = True
             if job.get("id"):
                 filler.resume, filler.resume_pending = None, True
 

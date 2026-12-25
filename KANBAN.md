@@ -36,6 +36,7 @@ Last updated: 2026-12-21 (milestone 2)
 - [x] Milestone 5: application folders (resume, cover letter, job post); 80% threshold main vs tailored resume
 - [x] Claude in Chrome mode: /api/chrome/queue, /api/chrome/packet, /api/form/answer, /api/chrome/done + bundled skill with account check
 - [x] Board is a full-width list with status tabs (New incl. applying, Saved, Applied, Interview incl. offer, Rejected)
+- [x] Safety harness around both browser agents (guard.py, Chrome hook, action log); ~50 robotics company boards by default
 
 ## To do / ideas
 - [ ] Try Apply on real Greenhouse, Lever, Ashby and LinkedIn Easy Apply forms; tune field rules from what turns up
@@ -43,7 +44,7 @@ Last updated: 2026-12-21 (milestone 2)
 - [ ] Generate a PDF cover letter for "upload cover letter" fields
 - [ ] Try the full flow on a real resume and real postings; tune the XYZ prompt and match weights
 - [ ] Follow-up reminder emails a week after sending
-- [ ] Try the Claude-in-Chrome skill end to end on Srisaran's own LinkedIn session
+- [ ] Try the Claude-in-Chrome skill (with the harness hook) end to end on the applicant's own LinkedIn session
 - [ ] LinkedIn jobs have no description at fetch time, so citizenship rules there are only caught when the job is opened or applied to
 - [ ] Try Firecrawl and Apify with real keys; confirm actor field names on a real run
 - [ ] LinkedIn rate-limits after ~4 countries: countries cut short today aren't retried until their next turn

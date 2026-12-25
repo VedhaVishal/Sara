@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import time
 import json
 import subprocess
 import sys
@@ -372,6 +373,12 @@ def chrome_queue():
             for j in db.list_jobs(status="applying") if "linkedin.com" in (j["apply_url"] or j["url"])]
 
 
+def _chrome_guard_running() -> bool:
+    """The hook (sara/apply/chrome_guard.py) writes a heartbeat on every browser call; no recent one means no harness."""
+    beat = config.DATA / "harness" / "heartbeat"
+    return beat.exists() and time.time() - beat.stat().st_mtime < 1800
+
+
 @app.get("/api/chrome/packet/{job_id}")
 def chrome_packet(job_id: int):
     """Applicant details, the resume and cover letter files to upload, and the job. Prepares the files if needed."""
@@ -380,9 +387,16 @@ def chrome_packet(job_id: int):
     job = db.get_job(job_id)
     if not job:
         raise HTTPException(404)
+    if not _chrome_guard_running():
+        raise HTTPException(409, "Sara's harness isn't watching Claude in Chrome. Run this from Claude Code opened in the Sara "
+                                 "folder (trust the folder, hooks on), call tabs_context_mcp once, then ask for the packet again.")
+    if job["restricted"]:
+        raise HTTPException(409, f"Skip this job: it {job['restricted']}")
     resume_path = tailor.resume_for(job_id)
     cover_text, cover_pdf = tailor.cover_for(job_id)
     job = db.get_job(job_id)
+    if job["restricted"]:                               # found while reading the full job post
+        raise HTTPException(409, f"Skip this job: it {job['restricted']}")
     return {
         "job": {k: job[k] for k in ("id", "title", "company", "location", "url", "apply_url", "match_score", "restricted")},
         "applicant": _applicant(),
@@ -422,6 +436,8 @@ def chrome_done(job_id: int, data: dict = Body(default={})):
     """The applicant confirmed they clicked Submit: mark applied (and draft the HR email)."""
     if not db.get_job(job_id):
         raise HTTPException(404)
+    if data.get("confirmed") is not True:
+        raise HTTPException(400, 'Only after the applicant says they clicked Submit: send {"confirmed": true}')
     j = db.update_job(job_id, status="applied")
     _after_applied(job_id)
     return j

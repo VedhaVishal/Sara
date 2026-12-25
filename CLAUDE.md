@@ -31,6 +31,7 @@ powershell -ExecutionPolicy Bypass -File setup.ps1    # once: venv, requirements
   - `list_jobs` hides stale and restricted jobs.
 - **`sara/sources/`**: one module per kind of source.
   - `apis.py` covers the ATS APIs and public feeds. `browser.py` covers LinkedIn guest search, Naukri and Indeed. `extra.py` covers Internshala, Firecrawl and Apify.
+  - Company boards ship as defaults in `config.py`; `_boards` fetches each one on its own, so a dead board only shows as a `Partial` error.
   - `base.py` holds freshness: `MAX_AGE_DAYS = 15` and `too_old`, which drops unknown dates unless the site already filtered by date.
   - `countries.py` rotates through a daily batch of countries, with state in `data/rotation.json`.
   - `ingest.py` runs each source on its own, so one failure or block never stops the others.
@@ -48,6 +49,8 @@ powershell -ExecutionPolicy Bypass -File setup.ps1    # once: venv, requirements
   - `fieldmap.value_for(field, profile, job)` is the single source of form answers: referral is "No", "how did you hear" is "LinkedIn", and citizenship answers come from `citizenship_answer`.
   - `page_js.py` holds the in-page JS.
   - Fields Sara can't answer become pending questions.
+  - `guard.py` is the safety harness for both browser agents (standard library only): button and sensitive-field rules, page checks (`page_block`), step and time caps, and the action log `data/logs/actions-<date>.jsonl` (labels, never values). Agent clicks go through `Filler._act`, which arms an in-page listener that stops a click landing on a submit button. New clicks must use it.
+  - `chrome_guard.py` is a Claude Code hook (`.claude/settings.json`) on every `mcp__claude-in-chrome__*` call. It learns ref labels from `read_page`/`find`, denies anything it can't identify, and fails closed. `/api/chrome/packet` refuses without its recent heartbeat (`data/harness/`).
 - **`sara/api.py`**: all HTTP endpoints, plus the UI served at `/` (CSS/JS links stamped with mtime, no-cache).
   - Apply on a LinkedIn URL never opens Sara's Playwright window, because LinkedIn blocks it. It either opens the user's default browser (`linkedin_own_browser`) or queues the job for Claude in Chrome (`linkedin_apply_mode = "claude_chrome"`).
   - The Claude in Chrome endpoints are `/api/chrome/queue`, `/api/chrome/packet/{id}`, `/api/form/answer` and `/api/chrome/done/{id}`. The skill in `.claude/skills/sara-apply-chrome/` uses them.
@@ -61,4 +64,5 @@ powershell -ExecutionPolicy Bypass -File setup.ps1    # once: venv, requirements
 - Secrets (Gmail app password, Firecrawl/Apify keys) go in Windows Credential Manager via `keyring`. Gmail uses the service "sara-gmail"; the scraper keys use "sara-keys". Never write secrets to files or settings.
 - Generated resumes and cover letters may use only facts from the user's resume.
 - The API binds to `127.0.0.1` only.
-- `.claude/` is git-ignored except `.claude/skills/`, which ships with the repo.
+- Don't loosen `guard.py` or `chrome_guard.py` to make a form work; add a test in `tests/test_guard.py` for any rule change.
+- `.claude/` is git-ignored except `.claude/skills/` and `.claude/settings.json` (the harness hook), which ship with the repo.

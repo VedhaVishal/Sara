@@ -86,7 +86,7 @@ You can change any of it later under **Profile** and **Search & sources**.
 
 | Source | How |
 |---|---|
-| Greenhouse, Lever, Ashby | Official public job-board APIs for the companies you list (e.g. Greenhouse `stripe`, Lever `palantir`, Ashby `ramp`) |
+| Greenhouse, Lever, Ashby | Official public job-board APIs. Comes with about 50 robotics, drone, space and automation companies; edit the lists in Search & sources (e.g. Greenhouse `stripe`, Lever `palantir`, Ashby `ramp`) |
 | RemoteOK, Remotive, Arbeitnow | Public job APIs (remote / EU jobs) |
 | LinkedIn | Public logged-out job search |
 | Naukri, Indeed | Logged-out headless browser |
@@ -119,6 +119,24 @@ Every application gets a folder in `data/applications/<Company>_<Title>_<id>/` w
 cover letter and job post. If the job matches your resume **80% or more** (change it under
 Search & sources), your main XYZ resume is used as it is; below that Sara tailors one for the company.
 
+### The safety harness
+
+Both browser agents run inside rules written in code (`sara/apply/guard.py`), so a misleading page or a mistake
+can't get past them:
+
+| Rule | Why |
+|---|---|
+| The button's text is checked again at the moment Sara clicks; anything like Submit, Send, Sign in or Pay is stopped | Forms often reuse one button that changes from Next to Submit |
+| Passwords, one-time codes, card, bank and ID numbers are never filled or saved | A fake or odd form could ask for them |
+| Sara pauses on sign-in pages, "prove you're human" checks, non-https pages and pages that aren't application forms | Your details only go into real applications |
+| At most 15 Next clicks and 45 minutes per tab | A looping form can't run forever |
+| Only your own click on Submit marks a job Applied | Page scripts can press buttons too |
+| Claude in Chrome: every browser action is checked first by a hook; no scripts, no Enter key, no blind clicks, uploads only from `data/applications`, and LinkedIn must show your name | Instructions alone can be forgotten; a hook can't |
+| Every action is logged in `data/logs/actions-<date>.jsonl` (field names, never what was typed) | You can see exactly what was done |
+
+If the hook is missing or broken, calls are blocked and Sara won't hand out the application details. It runs only when
+Claude Code is opened in the Sara folder and you've trusted that folder.
+
 ### Optional: Firecrawl and Apify
 
 Both are paid hosted scrapers; Sara works without them. With a key saved under
@@ -144,7 +162,8 @@ The API only listens on `127.0.0.1`, so nothing else on the network can read you
 The apply agent gets the profile and resume through that local API (`GET /api/profile`, `GET /api/profile/resume`).
 API docs: http://127.0.0.1:5070/api/docs
 
-To move to a new laptop, copy the `data/` folder across.
+To move to a new laptop, copy the `data/` folder across (it isn't in the repo). The Gmail password and scraper keys
+live in Windows Credential Manager, so enter those again.
 
 ## Commands
 
