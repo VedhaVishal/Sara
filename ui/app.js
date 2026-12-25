@@ -422,7 +422,7 @@ async function applyJob(id) {
     if (r.opened_in === 'extension') {
       openJob(id);
     } else if (r.opened_in === 'claude_code') {
-      banner(r.already ? 'Claude is already working on this job: look for its terminal window.' : 'Claude opens a terminal window in about a minute and fills the form in your Chrome. Answer its questions there. You click Submit.');
+      banner(r.already ? 'Claude is already working on this job: look for its terminal window.' : 'Claude opens a terminal window in about a minute and fills the form in your Chrome. Answer its questions there. ' + submitNote());
       watchClaude(id);
     } else if (r.opened_in === 'claude_chrome') {
       banner('Queued for Claude in Chrome. In Claude Code, say: "apply to my Sara jobs in Chrome". Sara is making the resume and cover letter now.');
@@ -433,6 +433,10 @@ async function applyJob(id) {
   } catch (e) { banner(e.message, true); }
 }
 
+const submitNote = () => SETTINGS.confirm_submit !== false
+  ? 'Before submitting, a box in that terminal asks you: check the form first, then allow or deny.'
+  : 'You click Submit.';
+
 // Say when Claude's terminal is up, or why it never came.
 async function watchClaude(id) {
   for (let i = 0; i < 100; i++) {
@@ -440,7 +444,7 @@ async function watchClaude(id) {
     let s;
     try { s = await api(`/api/jobs/${id}/claude`); } catch { continue; }
     if (s.state === 'preparing') continue;
-    if (s.state === 'open') banner('Claude is open in a terminal window and filling the form in your Chrome. You click Submit.');
+    if (s.state === 'open') banner('Claude is open in a terminal window and filling the form in your Chrome. ' + submitNote());
     else banner(s.reason || 'Claude closed right after starting. Run claude in a terminal, sign in with /login, then press Apply again.', true);
     return;
   }

@@ -32,7 +32,7 @@ _REF_FIRST = re.compile(r'^\s*(?:[-•]\s*)?(ref_\d+):?\s+(\w+)(?:\s+"(.*?)")?(.
 
 
 # The only buttons the applicant can approve, one prompt each, in a session Sara started with confirm_submit on.
-FINAL = re.compile(r"^(submit|send)( (my |your |the )?application)?$|^apply( now| for this job)?$", re.I)
+FINAL = re.compile(r"^(submit|send)( (my |your |the )?application)?$|^apply( now| for this job)?$|^i'?m interested$", re.I)
 
 
 class Deny(Exception):
@@ -105,12 +105,18 @@ def _click(tab: dict, inp: dict) -> None:
         raise Deny("Click by ref only, without coordinates.")
     el = _need_ref(tab, inp.get("ref"))
     kind = guard.button_kind(el["label"])
+    # Naukri's Apply can send the application in one click, form or not. "Apply on company site" only leaves the site.
+    one_click = (kind == "apply" and "company site" not in el["label"].lower()
+                 and guard._in(guard.host_of(tab["url"]), ("naukri.com",)))
     if (os.environ.get("SARA_CONFIRM_SUBMIT") == "1" and inp.get("action") == "left_click" and el["role"] not in FIELDS
-            and FINAL.match(" ".join(el["label"].split())) and (kind == "submit" or (tab["read"] and (tab["filled"] or tab["form"])))):
+            and FINAL.match(" ".join(el["label"].split()))
+            and (one_click or kind == "submit" or (tab["read"] and (tab["filled"] or tab["form"])))):
         _may_fill(tab)
         tab.update(refs={}, focus=None, read=False, form=False)        # one approval, one click
         raise Ask(f'Submit this application? Claude wants to click "{el["label"][:60]}" on {guard.host_of(tab["url"])}. '
                   "This can't be undone. Check the form in Chrome first.")
+    if one_click:
+        raise Deny(f'"{el["label"][:60]}" on Naukri can send the application at once, so it is for the applicant to click.')
     if el["type"] in ("submit", "image") and kind not in ("next", "opener"):
         raise Deny(f'"{el["label"][:60]}" submits the form, so it is for the applicant to click. Tell them what is ready.')
     if el["role"] in FIELDS:

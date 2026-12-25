@@ -182,6 +182,22 @@ def test_chrome_asks_before_submit_only_when_sara_allows_it(chrome, monkeypatch)
     assert chrome.click("ref_3") == 2                                       # the approval was for that one click
 
 
+def test_chrome_naukri_apply_is_a_submit(chrome, monkeypatch, capsys):
+    nk = "https://www.naukri.com/job-listings-java-1"
+    for label in ("Apply", "I'm interested"):
+        chrome.page(f'button "{label}" [ref_1] type="button"', url=nk)
+        assert chrome.click("ref_1") == 2, label
+    monkeypatch.setenv("SARA_CONFIRM_SUBMIT", "1")
+    chrome.page('button "Apply" [ref_1] type="button"', url=nk)
+    d = {"hook_event_name": "PreToolUse", "session_id": "t1", "tool_name": cg.PREFIX + "computer",
+         "tool_input": {"tabId": 1, "action": "left_click", "ref": "ref_1"}}
+    chrome.mp.setattr(sys, "stdin", type("S", (), {"buffer": io.BytesIO(json.dumps(d).encode())}))
+    assert cg.main() == 0 and '"ask"' in capsys.readouterr().out
+    chrome.page('button "Apply" [ref_1] type="button"', url="https://careers.example.com/jobs/1")
+    chrome.mp.setattr(sys, "stdin", type("S", (), {"buffer": io.BytesIO(json.dumps(d).encode())}))
+    assert cg.main() == 0 and capsys.readouterr().out == ""              # opens the form elsewhere: no prompt
+
+
 def test_chrome_keyboard_script_and_urls(chrome):
     chrome.page('image "Test User" [ref_9]\n' + STEP)
     assert chrome.pre("computer", action="type", text="Paris") == 2         # nothing focused
