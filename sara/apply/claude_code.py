@@ -32,6 +32,7 @@ When the hook blocks a call, do what it says. When you need an answer or a sign-
 
 _running: dict[int, subprocess.Popen | None] = {}      # None while the resume is being made
 _lock = threading.Lock()
+_failed: dict[int, str] = {}
 
 
 def available() -> bool:
@@ -70,13 +71,28 @@ def _run(job_id: int) -> None:
                 make(job_id)
             except Exception as e:
                 print(f"Claude apply, job {job_id}: {make.__name__} failed: {e}")
-        if db.get_job(job_id)["restricted"]:                 # found while reading the full job post
+        restricted = db.get_job(job_id)["restricted"]        # found while reading the full job post
+        if restricted:
+            _failed[job_id] = f"Skip this job: it {restricted}"
             _running.pop(job_id, None)
             return
         _running[job_id] = _spawn(command(job_id, write_job_file(job_id)))
     except Exception as e:
         print(f"Claude apply, job {job_id} could not start: {e}")
+        _failed[job_id] = f"Claude could not start: {e}"
         _running.pop(job_id, None)
+
+
+def state(job_id: int) -> dict:
+    """{state: preparing | open | failed | closed, reason}"""
+    if job_id in _failed:
+        return {"state": "failed", "reason": _failed[job_id]}
+    if job_id not in _running:
+        return {"state": "closed", "reason": ""}
+    proc = _running[job_id]
+    if proc is None:
+        return {"state": "preparing", "reason": ""}
+    return {"state": "open" if proc.poll() is None else "closed", "reason": ""}
 
 
 def start(job_id: int) -> bool:
@@ -85,5 +101,6 @@ def start(job_id: int) -> bool:
         if job_id in _running and (_running[job_id] is None or _running[job_id].poll() is None):
             return False
         _running[job_id] = None
+        _failed.pop(job_id, None)
     threading.Thread(target=_run, args=(job_id,), daemon=True).start()
     return True

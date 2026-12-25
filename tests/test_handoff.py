@@ -68,8 +68,23 @@ def test_apply_starts_claude_code_with_chrome(setup, monkeypatch):
     text = (config.DATA / "claude" / f"job-{jid}.md").read_text(encoding="utf-8")
     assert "jobs.lever.co/codeco/1" in text and "NEVER click Submit" in text
 
+    assert setup.get(f"/api/jobs/{jid}/claude").json()["state"] == "open"
     db.set_fields(jid, restricted="needs EU citizenship")
     assert setup.post(f"/api/jobs/{jid}/apply").status_code == 409
+
+    def boom(cmd):
+        raise OSError("no terminal")
+
+    monkeypatch.setattr(claude_code, "_spawn", boom)
+    jid = add("FailCo", "https://jobs.lever.co/failco/1")
+    setup.post(f"/api/jobs/{jid}/apply")
+    s = setup.get(f"/api/jobs/{jid}/claude").json()
+    assert s["state"] == "failed" and "no terminal" in s["reason"]
+
+    jid = add("LateCo", "https://jobs.lever.co/lateco/1")
+    monkeypatch.setattr(claude_code.tailor, "resume_for", lambda j: db.set_fields(j, restricted="asks for 5+ years"))
+    setup.post(f"/api/jobs/{jid}/apply")
+    assert "5+ years" in setup.get(f"/api/jobs/{jid}/claude").json()["reason"]
 
 
 def test_restricted_job_is_refused(setup):

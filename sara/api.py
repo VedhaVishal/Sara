@@ -276,6 +276,12 @@ def _own_browser(url: str) -> bool:
     return "linkedin.com" in (url or "") and s.get("linkedin_own_browser", True)
 
 
+@app.get("/api/jobs/{job_id}/claude")
+def claude_state(job_id: int):
+    from .apply import claude_code
+    return claude_code.state(job_id)
+
+
 @app.get("/api/jobs/{job_id}/brief")
 def brief(job_id: int):
     """The text to paste into the Claude browser extension for this job."""
