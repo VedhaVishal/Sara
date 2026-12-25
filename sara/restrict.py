@@ -68,6 +68,11 @@ _YEARS = re.compile(
 _NOT_EXPERIENCE = re.compile(r"years? (old|of age|ago)|warranty|anniversary|history|founded|since|in business|track record of", re.I)
 _OPTIONAL = re.compile(r"prefer|nice[- ]to[- ]have|is a plus|would be a plus|bonus|ideal(ly)?|advantage|desir|beneficial|asset", re.I)
 
+# wording that asks for real seniority without giving a number
+_VAGUE = re.compile(r"\b(?:several|many|multiple) years(?:'|’)?(?: of)?(?=[^.\n;]{0,60}experien)"
+                    r"|\bextensive (?:professional|work|industry) experience", re.I)
+_VAGUE_YEARS = 3
+
 
 def _num(x: str) -> int:
     return int(x) if x.isdigit() else _WORDNUM[x.lower()]
@@ -90,6 +95,12 @@ def years_required(text: str) -> int | None:
         n = _num(m.group(1))
         if n <= 20:
             found.append(n)
+    for m in _VAGUE.finditer(text or ""):
+        before = re.split(r"[.\n;>]", text[max(0, m.start() - 80):m.start()])[-1]
+        sentence = re.split(r"[.\n;<]", text[m.end():m.end() + 90], maxsplit=1)[0]
+        if re.search(r"\b(we|our|company|team)\b", before, re.I) or _OPTIONAL.search(before + sentence):
+            continue                                    # about the employer, or only nice to have
+        found.append(_VAGUE_YEARS)
     return min(found) if found else None
 
 

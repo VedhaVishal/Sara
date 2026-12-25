@@ -21,6 +21,14 @@ def test_years_required():
     assert years_required("Experience with ROS2 and Simulink") is None
 
 
+def test_years_asked_without_a_number():
+    assert years_required("several years of work experience in enterprise web applications") == 3
+    assert years_required("Extensive professional experience developing backend services") == 3
+    assert years_required("Our team has many years of experience in robotics.") is None
+    assert years_required("Several years of experience is a plus") is None
+    assert years_required("several years of experience with C++. 1 year with Docker experience") == 1
+
+
 def test_experience_filter():
     assert c("Controls Engineer\n3+ years of experience in control systems") == "asks for 3+ years' experience"
     assert c("Controls Engineer\n1-2 years of experience") == ""                     # within the 1-year margin
