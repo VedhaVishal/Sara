@@ -260,7 +260,11 @@ def apply(job_id: int):
 
 
 def _own_browser(url: str) -> bool:
-    return "linkedin.com" in (url or "") and config.load_settings().get("linkedin_own_browser", True)
+    """Open in your everyday browser (signed in, with the extension) rather than Sara's own blank window."""
+    s = config.load_settings()
+    if s.get("apply_with") == "claude_extension":
+        return True
+    return "linkedin.com" in (url or "") and s.get("linkedin_own_browser", True)
 
 
 @app.get("/api/jobs/{job_id}/brief")

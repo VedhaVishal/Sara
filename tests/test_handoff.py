@@ -40,3 +40,11 @@ def test_restricted_job_is_refused(setup):
     db.set_fields(jid, restricted="needs EU citizenship")
     r = setup.get(f"/api/jobs/{jid}/brief")
     assert r.status_code == 409 and "EU citizenship" in r.text
+
+
+def test_sign_in_uses_your_own_browser(setup, monkeypatch):
+    import webbrowser
+    opened = []
+    monkeypatch.setattr(webbrowser, "open", opened.append)
+    r = setup.post("/api/browser/open", json={"url": "https://www.naukri.com/nlogin/login"}).json()
+    assert r["opened_in"] == "own_browser" and opened and not api._apply_queue
