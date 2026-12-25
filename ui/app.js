@@ -470,7 +470,7 @@ $('#jd-tailor').onclick = async () => {
 };
 function renderExtension(j) {
   $('#jd-ext').hidden = SETTINGS.apply_with !== 'claude_extension' || !['new', 'saved', 'applying'].includes(j.status);
-  $('#jd-apply').hidden = !$('#jd-ext').hidden;
+  $('#jd-apply').hidden = SETTINGS.apply_with === 'claude_extension';
   $('#jd-ext-resume').href = `/api/jobs/${j.id}/resume`;
   $('#jd-ext-state').textContent = '';
 }
